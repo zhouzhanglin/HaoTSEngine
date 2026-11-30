@@ -1,0 +1,63 @@
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { AppSettings } from '../shared/types';
+import { defaultProjectsRoot, settingsFilePath, userDataPath } from './paths';
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  projectsRoot: defaultProjectsRoot(),
+  // 空字符串 = 导出到 <项目>/exports/ 下；填了才作为统一导出根目录
+  defaultExportRoot: '',
+  digestMode: 'fast',
+  concurrency: 4,
+  logLimit: 4000,
+  autoSyncAssets: false,
+  previewDevice: 'auto',
+  previewLandscape: false,
+  exportTab: 'web',
+};
+
+let cached: AppSettings | null = null;
+
+function normalize(raw: Partial<AppSettings> | undefined): AppSettings {
+  const merged = { ...DEFAULT_SETTINGS, ...(raw ?? {}) };
+  return {
+    projectsRoot: merged.projectsRoot || DEFAULT_SETTINGS.projectsRoot,
+    defaultExportRoot: merged.defaultExportRoot || DEFAULT_SETTINGS.defaultExportRoot,
+    digestMode: merged.digestMode === 'sha1' ? 'sha1' : 'fast',
+    concurrency: Math.min(16, Math.max(1, Number(merged.concurrency) || 4)),
+    logLimit: Math.min(50000, Math.max(500, Number(merged.logLimit) || 4000)),
+    autoSyncAssets: Boolean(merged.autoSyncAssets),
+    previewDevice:
+      typeof merged.previewDevice === 'string' && merged.previewDevice
+        ? merged.previewDevice
+        : DEFAULT_SETTINGS.previewDevice,
+    previewLandscape: Boolean(merged.previewLandscape),
+    exportTab: merged.exportTab === 'weixin' || merged.exportTab === 'unity' ? merged.exportTab : 'web',
+  };
+}
+
+export async function loadSettings(): Promise<AppSettings> {
+  if (cached) return cached;
+  try {
+    const text = await readFile(settingsFilePath(), 'utf8');
+    cached = normalize(JSON.parse(text));
+  } catch {
+    cached = { ...DEFAULT_SETTINGS };
+  }
+  return cached;
+}
+
+export async function saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+  const current = await loadSettings();
+  const next = normalize({ ...current, ...patch });
+  await mkdir(path.dirname(settingsFilePath()), { recursive: true });
+  const tmp = `${settingsFilePath()}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  await rename(tmp, settingsFilePath());
+  cached = next;
+  return next;
+}
+
+export function currentSettings(): AppSettings {
+  return cached ?? { ...DEFAULT_SETTINGS };
+}

@@ -1,0 +1,14 @@
+{
+  "appid": "wx5582bf2360c5d962",
+  "retina": true,
+  "antialias": false,
+  "shadows": false,
+  "fontWeight": "auto",
+  "remoteBase": "http://localhost:8080/haots",
+  "renderTextureCompat": false,
+  "loading": {
+    "image": "loading.png",
+    "minDurationMs": 800,
+    "fadeMs": 300
+  }
+}

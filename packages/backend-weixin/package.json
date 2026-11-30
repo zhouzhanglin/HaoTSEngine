@@ -1,0 +1,24 @@
+{
+  "name": "@haots/backend-weixin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "HaoTSGame 的微信小游戏后端：复用 backend-three 的渲染件，平台层换成 wx API",
+  "exports": {
+    ".": "./src/index.ts",
+    "./platform": "./src/platform.ts",
+    "./physics": "./src/physics.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@haots/backend-three": "*",
+    "@haots/core": "*",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "minigame-api-typings": "^3.8.23"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

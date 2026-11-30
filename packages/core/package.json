@@ -1,0 +1,16 @@
+{
+  "name": "@haots/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "HaoTSGame 核心抽象层：零引擎依赖的纯 TypeScript 游戏框架",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit false --outDir dist --declaration",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

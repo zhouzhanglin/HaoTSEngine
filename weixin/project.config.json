@@ -1,0 +1,13 @@
+{
+  "appid": "wx5582bf2360c5d962",
+  "compileType": "game",
+  "projectname": "haots-air-strike",
+  "libVersion": "3.8.0",
+  "setting": {
+    "es6": true,
+    "minified": true,
+    "urlCheck": false,
+    "postcss": false
+  },
+  "condition": {}
+}

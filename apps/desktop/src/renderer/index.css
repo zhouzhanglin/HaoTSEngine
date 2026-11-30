@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: #0a0e14;
+    color: #e6edf3;
+    font-family: 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: rgba(34, 211, 238, 0.28);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(154, 167, 180, 0.22);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(154, 167, 180, 0.4);
+    background-clip: padding-box;
+    border: 3px solid transparent;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  input,
+  textarea,
+  select {
+    background: transparent;
+    outline: none;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #5c6b7a;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-2xl border border-white/[0.06] bg-ink-900/70 shadow-panel backdrop-blur-xl;
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-white/[0.08] bg-ink-950/60 px-3 py-2 text-[13px] text-[#E6EDF3] transition-colors focus:border-accent-cyan/50 focus:ring-2 focus:ring-accent-cyan/15;
+  }
+
+  .btn {
+    @apply inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-[13px] font-medium transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .btn-primary {
+    @apply btn bg-accent-gradient text-ink-950 shadow-[0_10px_30px_-12px_rgba(99,102,241,0.8)] hover:brightness-110 active:brightness-95;
+  }
+
+  .btn-ghost {
+    @apply btn border border-white/[0.08] bg-white/[0.03] text-[#C7D2DE] hover:border-white/20 hover:bg-white/[0.06];
+  }
+
+  .btn-danger {
+    @apply btn border border-danger/40 bg-danger/10 text-[#FCA5A5] hover:bg-danger/20;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-[11px] text-[#9AA7B4];
+  }
+
+  .mono {
+    font-family: 'SFMono-Regular', 'JetBrains Mono', Menlo, monospace;
+  }
+}

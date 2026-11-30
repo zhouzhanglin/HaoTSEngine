@@ -1,0 +1,19 @@
+{
+  "name": "@haots/physics-rapier",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Rapier WASM 物理后端：Three.js 与 Unity(Puerts) 共用同一份物理内核",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.14.0",
+    "@haots/core": "*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit false --outDir dist --declaration",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

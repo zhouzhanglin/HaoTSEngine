@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.cache/
+.DS_Store
+*.log
+.haots-scaffold
+
+# 客户端导出的工程（可重新生成）
+exports/
+
+# 资源管线生成物
+packages/**/dist/
+games/**/public/assets/atlas/
+games/**/public/assets/slices.json
+games/**/public/assets/atlas.json
+games/**/public/assets/remote.json
+games/**/public/remote/

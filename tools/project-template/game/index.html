@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>__NAME__</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #121622;
+      }
+      #app {
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- HAOTS:STARTUP:BEGIN -->
+    <style>
+      #haots-startup { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center; background: #121622; transition: opacity 240ms ease; }
+      html, body { background: #121622 !important; }
+      #app canvas { background-color: #121622; }
+      #haots-startup[data-done="1"] { opacity: 0; pointer-events: none; }
+      #haots-startup[data-failed="1"] { background: #2a1116; }
+      #haots-startup__bar { width: min(50vw, 360px); height: 6px; border-radius: 999px; background: #2f3542; overflow: hidden; }
+      #haots-startup__fill { display: block; width: 100%; height: 100%; background: #4a9eff; transform: scaleX(0.04); transform-origin: left center; transition: transform 0.2s ease; }
+      #haots-startup__error { position: absolute; bottom: 28%; left: 0; right: 0; padding: 0 24px; color: #ffb4b4; font: 14px/1.6 sans-serif; text-align: center; display: none; }
+      #haots-startup[data-failed="1"] #haots-startup__error { display: block; }
+    </style>
+    <div id="haots-startup" role="status" aria-live="polite">
+      <div id="haots-startup__bar"><span id="haots-startup__fill"></span></div>
+      <div id="haots-startup__error"></div>
+    </div>
+    <script>
+      (() => {
+        const root = document.getElementById('haots-startup');
+        const fill = root?.querySelector('#haots-startup__fill');
+        const error = root?.querySelector('#haots-startup__error');
+        if (!root || !fill) return;
+        let done = false;
+        let timer = 0;
+        const coarsePointer = (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) || (typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0);
+        const configuredHold = Number(globalThis.__HAOTS_STARTUP_HOLD_MS__);
+        let holdMs = Number.isFinite(configuredHold) && configuredHold >= 0 ? configuredHold : (coarsePointer ? 400 : 120);
+        const setHoldMs = (value) => { const next = Number(value); if (Number.isFinite(next) && next >= 0) holdMs = next; };
+        const configuredFade = Number(globalThis.__HAOTS_STARTUP_FADE_MS__);
+        let fadeMs = Number.isFinite(configuredFade) && configuredFade >= 0 ? configuredFade : 240;
+        const setFadeMs = (value) => { const next = Number(value); if (Number.isFinite(next) && next >= 0) fadeMs = next; };
+        const setProgress = (value) => {
+          if (done || root.getAttribute('data-failed') === '1') return;
+          const n = Number(value);
+          const clamped = Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+          fill.style.transform = 'scaleX(' + Math.max(0.04, clamped) + ')';
+        };
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          setTimeout(() => {
+            root.style.transitionDuration = fadeMs + 'ms';
+            root.setAttribute('data-done', '1');
+            setTimeout(() => {
+              if (root.parentNode) root.parentNode.removeChild(root);
+            }, fadeMs + 30);
+          }, holdMs);
+        };
+        const fail = (message) => {
+          if (done) return;
+          clearTimeout(timer);
+          root.setAttribute('data-failed', '1');
+          if (error) error.textContent = message || '游戏加载失败，请刷新重试';
+          fill.style.transform = 'scaleX(1)';
+          fill.style.background = '#ff6b6b';
+        };
+        globalThis.__HAOTS_STARTUP__ = { setProgress, finish, fail, setHoldMs, setFadeMs };
+        window.addEventListener('error', (event) => {
+          if (event.target?.tagName === 'SCRIPT') fail('代码加载失败，请检查网络后刷新');
+        }, true);
+        timer = setTimeout(() => {
+          if (done) return;
+          console.warn('[HaoTSGame] Web 启动 loading 等待超过 20s，自动关闭（入口是否调用了 finish？）');
+          finish();
+        }, 20000);
+      })();
+    </script>
+    <!-- HAOTS:STARTUP:END -->
+    <div id="app"></div>
+    <script type="module" src="/src/web/main.ts"></script>
+  </body>
+</html>

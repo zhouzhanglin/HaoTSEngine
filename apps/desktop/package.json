@@ -1,0 +1,43 @@
+{
+  "name": "@haots/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "HaoTSGame 桌面客户端：项目管理、资源编辑、三端导出与本地预览",
+  "main": "./out/main/index.js",
+  "author": "HaoTSGame",
+  "license": "UNLICENSED",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "prepare:framework": "node scripts/prepare-framework.mjs",
+    "prepare:deps": "node scripts/prepare-platform-deps.mjs",
+    "package": "npm run prepare:framework && node scripts/prepare-platform-deps.mjs host && electron-vite build && electron-builder --dir",
+    "package:mac": "npm run prepare:framework && node scripts/prepare-platform-deps.mjs mac && electron-vite build && electron-builder --mac",
+    "package:win": "npm run prepare:framework && node scripts/prepare-platform-deps.mjs win && electron-vite build && electron-builder --win",
+    "package:all": "npm run prepare:framework && node scripts/prepare-platform-deps.mjs all && electron-vite build && electron-builder --mac --win",
+    "dist": "npm run package:mac",
+    "dist:dir": "npm run package"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8",
+    "electron-vite": "^2.3.0",
+    "lucide-react": "^0.469.0",
+    "postcss": "^8.5.1",
+    "tailwind-merge": "^2.6.0",
+    "tailwindcss": "3.4.17",
+    "tailwindcss-animate": "^1.0.7",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}

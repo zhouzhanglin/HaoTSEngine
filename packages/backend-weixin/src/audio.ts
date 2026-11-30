@@ -1,0 +1,75 @@
+import { assertResPath, type IAudio, type PlayOptions } from '@haots/core';
+import { loadRemoteManifest, resolveAssetUrl } from '@haots/backend-three/remote';
+import { getWx, type WxInnerAudioLike } from './wx';
+
+function assetBase(): string {
+  return (globalThis as { __HAOTS_ASSET_BASE__?: string }).__HAOTS_ASSET_BASE__ ?? 'assets';
+}
+
+/**
+ * 微信小游戏音频：`InnerAudioContext`（替代浏览器的 `HTMLAudioElement`）。
+ *
+ * 每次 `play` 建一个上下文（Web 端也是每次 new Audio），`ended` 后销毁释放；
+ * 小游戏的音频上下文数量有上限（约 10 个），所以循环音效请复用 handle 或降低并发。
+ */
+export class WeixinAudio implements IAudio {
+  private readonly clips = new Map<number, WxInnerAudioLike>();
+  private nextHandle = 1;
+  private masterVolume = 1;
+
+  constructor(private readonly baseUrl = assetBase()) {}
+
+  private url(path: string): string {
+    // 与 Web 端同一套解析：命中远程清单 → CDN 地址（带 hash），否则包内 assets/
+    return resolveAssetUrl(`res://${assertResPath(path)}`, this.baseUrl);
+  }
+
+  async play(path: string, options: PlayOptions = {}): Promise<number> {
+    // 游戏可能在 boot 之前就播音频：先确保清单就绪（幂等、有缓存）
+    await loadRemoteManifest();
+    const wx = getWx();
+    const context = wx.createInnerAudioContext();
+    context.src = this.url(path);
+    context.loop = options.loop ?? false;
+    context.volume = (options.volume ?? 1) * this.masterVolume;
+    if (options.rate !== undefined && typeof context.playbackRate === 'number') context.playbackRate = options.rate;
+
+    const handle = this.nextHandle++;
+    this.clips.set(handle, context);
+
+    context.onEnded(() => {
+      if (context.loop) return;
+      this.clips.delete(handle);
+      context.destroy();
+    });
+    context.onError?.((error) => {
+      console.warn(`[HaoTSGame] 音频播放失败 ${path}: ${error?.errMsg ?? error}`);
+      this.clips.delete(handle);
+      context.destroy();
+    });
+
+    try {
+      context.play();
+    } catch (error) {
+      console.warn(`[HaoTSGame] 音频播放异常 ${path}`, error);
+    }
+    return handle;
+  }
+
+  stop(handle: number): void {
+    const context = this.clips.get(handle);
+    if (!context) return;
+    this.clips.delete(handle);
+    context.stop();
+    context.destroy();
+  }
+
+  stopAll(): void {
+    for (const handle of [...this.clips.keys()]) this.stop(handle);
+  }
+
+  setMasterVolume(volume: number): void {
+    this.masterVolume = Math.max(0, Math.min(1, volume));
+    for (const context of this.clips.values()) context.volume = this.masterVolume;
+  }
+}

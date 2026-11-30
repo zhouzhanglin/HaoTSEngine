@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "description": "本项目资源清单：源文件放在 assets/ 下，游戏里用 res:// 虚拟路径访问。用客户端「资源」页或 npm run edit:assets 编辑；新加素材请写清 notes.description / tags / aiHint，AI 与协作者都靠它理解用途。",
+  "assets": [
+    {
+      "path": "res://fonts/NotoSansSC-Regular.otf",
+      "source": "fonts/NotoSansSC-Regular.otf",
+      "unity": "haots/fonts/NotoSansSC-Regular",
+      "notes": {
+        "description": "UI 常规字体（SIL OFL），Web 用 @font-face，Unity 生成 SDF FontAsset",
+        "tags": ["font", "ui"]
+      }
+    },
+    {
+      "path": "res://fonts/NotoSansSC-Bold.otf",
+      "source": "fonts/NotoSansSC-Bold.otf",
+      "unity": "haots/fonts/NotoSansSC-Bold",
+      "notes": {
+        "description": "UI 粗体字体（SIL OFL），fontWeight >= 600 时使用",
+        "tags": ["font", "ui"]
+      }
+    },
+    {
+      "path": "res://fonts/LICENSE.txt",
+      "source": "fonts/LICENSE.txt",
+      "unity": "haots/fonts/LICENSE",
+      "notes": {
+        "description": "字体授权说明（SIL Open Font License），随字体一起分发",
+        "tags": ["font", "license"]
+      }
+    }
+  ],
+  "atlas": {
+    "maxSize": 2048,
+    "padding": 3,
+    "powerOfTwo": true,
+    "groups": []
+  },
+  "remote": {
+    "baseUrl": "",
+    "dirs": []
+  }
+}

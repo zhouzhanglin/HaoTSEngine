@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": "..",
+    "paths": {
+      "@haots/core": ["core/src/index.ts"],
+      "@haots/backend-three": ["backend-three/src/index.ts"],
+      "@haots/backend-three/*": ["backend-three/src/*"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

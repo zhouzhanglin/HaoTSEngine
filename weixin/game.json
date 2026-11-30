@@ -1,0 +1,23 @@
+{
+  "deviceOrientation": "portrait",
+  "showStatusBar": false,
+  "iOSHighPerformance": true,
+  "networkTimeout": {
+    "request": 10000,
+    "downloadFile": 20000
+  },
+  "subpackages": [
+    {
+      "name": "physics",
+      "root": "physics/"
+    },
+    {
+      "name": "assets",
+      "root": "assets/"
+    },
+    {
+      "name": "libs",
+      "root": "libs/"
+    }
+  ]
+}

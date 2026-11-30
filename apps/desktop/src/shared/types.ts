@@ -1,0 +1,193 @@
+/** 主进程 / preload / 渲染进程共用的数据契约。 */
+
+export type ExportType = 'web' | 'weixin' | 'unity';
+export type UnityVariant = 'unity2022' | 'unity6';
+export type DigestMode = 'fast' | 'sha1';
+export type LogStream = 'stdout' | 'stderr' | 'system';
+
+export interface ExportRecord {
+  id: string;
+  type: ExportType;
+  /** 用户自定义工程名，同时作为导出目录名 */
+  name: string;
+  /** 相对项目根的路径，例：exports/web/web-v1 */
+  relPath: string;
+  unityVariant?: UnityVariant;
+  createdAt: string;
+  lastAssetSyncAt?: string;
+  assetDigest?: string;
+  meta?: { base?: string; cdn?: string; appid?: string; bytes?: string };
+}
+
+export interface ProjectRecord {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: string;
+  updatedAt: string;
+  frameworkVersion: string;
+  assets: { digest: string; digestAt: string; mode: DigestMode };
+  exports: ExportRecord[];
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  slug: string;
+  dir: string;
+  createdAt: string;
+  updatedAt: string;
+  assetCount: number;
+  atlasPages: number;
+  exportCount: number;
+  lastExportAt?: string;
+  digest: string;
+  unityVariants: UnityVariant[];
+}
+
+export interface FrameworkInfo {
+  version: string;
+  builtAt: string;
+  platform: string;
+  arch: string;
+  nodeVersion: string;
+  root: string;
+  templates: Array<{ variant: UnityVariant; exists: boolean; version?: string }>;
+  puerts: { core: boolean; v8: boolean; sizeMb: number };
+  nodeModules: boolean;
+  projectTemplate: boolean;
+}
+
+export interface AppSettings {
+  projectsRoot: string;
+  defaultExportRoot: string;
+  digestMode: DigestMode;
+  concurrency: number;
+  logLimit: number;
+  autoSyncAssets: boolean;
+  /** 预览页上次选的设备预设 id */
+  previewDevice: string;
+  /** 预览页上次的横竖屏方向 */
+  previewLandscape: boolean;
+  /** 导出页上次选的 tab */
+  exportTab: ExportType;
+}
+
+export interface TaskLogChunk {
+  taskId: string;
+  stream: LogStream;
+  lines: string[];
+  at: number;
+}
+
+export interface TaskResult {
+  taskId: string;
+  ok: boolean;
+  code: number | null;
+  signal: string | null;
+  startedAt: number;
+  endedAt: number;
+  summary?: string;
+}
+
+export interface CreateProjectReq {
+  name: string;
+  slug?: string;
+  rootDir?: string;
+  unityVariant?: UnityVariant;
+}
+
+export interface CreateExportReq {
+  type: ExportType;
+  name: string;
+  unityVariant?: UnityVariant;
+  /** 导出根目录；默认 <project>/exports */
+  outRoot?: string;
+  base?: string;
+  cdn?: string;
+  appid?: string;
+  /** Unity 导出时是否写入 JS 包 */
+  withBundle?: boolean;
+}
+
+export interface SyncAssetsReq {
+  exportIds?: string[];
+  mode?: DigestMode;
+}
+
+export interface ExportRunResult {
+  task: TaskResult;
+  record?: ExportRecord;
+}
+
+export interface PreviewInfo {
+  url: string;
+  port: number;
+  projectId: string;
+  pid?: number;
+  /** 最近的 dev server 输出（最多 400 行） */
+  logs?: string[];
+}
+
+export interface AssetEditorInfo {
+  url: string;
+  port: number;
+  projectId: string;
+}
+
+/** preload 暴露给渲染层的最小 API（window.haots） */
+export interface HaotsApi {
+  framework: {
+    info(): Promise<FrameworkInfo>;
+    reveal(): Promise<void>;
+  };
+  settings: {
+    get(): Promise<AppSettings>;
+    update(patch: Partial<AppSettings>): Promise<AppSettings>;
+  };
+  projects: {
+    list(): Promise<ProjectSummary[]>;
+    get(id: string): Promise<ProjectRecord>;
+    create(req: CreateProjectReq): Promise<ProjectRecord>;
+    /** 打开任意位置的已有项目目录（缺 project.json 时自动生成） */
+    open(dir: string): Promise<ProjectRecord>;
+    remove(id: string): Promise<void>;
+    reveal(id: string): Promise<void>;
+    openFolder(id: string, sub?: string): Promise<void>;
+  };
+  assets: {
+    openEditor(projectId: string): Promise<AssetEditorInfo>;
+    closeEditor(): Promise<void>;
+    runPipeline(projectId: string, unityProjectIds?: string[]): Promise<TaskResult>;
+    digest(projectId: string): Promise<string>;
+  };
+  exports: {
+    create(projectId: string, req: CreateExportReq): Promise<ExportRunResult>;
+    sync(projectId: string, req?: SyncAssetsReq): Promise<ExportRunResult[]>;
+    remove(projectId: string, exportId: string): Promise<void>;
+    reveal(projectId: string, exportId: string): Promise<void>;
+  };
+  preview: {
+    start(projectId: string): Promise<PreviewInfo>;
+    stop(): Promise<void>;
+    state(): Promise<PreviewInfo | null>;
+  };
+  workspace: {
+    export(projectId: string, targetDir: string): Promise<TaskResult>;
+  };
+  tasks: {
+    cancel(taskId: string): Promise<void>;
+    running(): Promise<Array<{ id: string; label: string; startedAt: number }>>;
+    onLog(cb: (chunk: TaskLogChunk) => void): () => void;
+    onDone(cb: (result: TaskResult) => void): () => void;
+  };
+  dialog: {
+    pickDirectory(options?: { title?: string; defaultPath?: string }): Promise<string | null>;
+    pickFile(options?: { title?: string; filters?: Array<{ name: string; extensions: string[] }> }): Promise<string | null>;
+  };
+  shell: {
+    openExternal(url: string): Promise<void>;
+    showItemInFolder(target: string): Promise<void>;
+  };
+}

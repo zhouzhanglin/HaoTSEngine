@@ -1,0 +1,129 @@
+# ================================================================ 通用
+.DS_Store
+*.log
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tmp
+*.tsbuildinfo
+.eslintcache
+
+# ================================================================ Node / TS
+node_modules/
+dist/
+coverage/
+.vite/
+.turbo/
+.cache/
+.codebuddy
+
+# ================================================================ 编辑器 / IDE
+.vscode/
+.idea/
+.vs/
+*.suo
+*.user
+ExportedObj/
+.consulo/
+
+# ================================================================ Unity 生成物
+# 工程列表见 tools/unity-projects.mjs：unity6-bridge（Unity 6 / URP 17）
+# 与 unity2022-bridge（2022.3 / URP 14）。用通配符是为了以后加第三个目标工程时不用再改这里。
+#
+# 只忽略 Unity 自己会重新生成的目录；Assets / ProjectSettings / Packages/manifest.json /
+# Packages/packages-lock.json / *.meta 必须入库，否则工程打开就散了。
+unity*-bridge/Library/
+unity*-bridge/Temp/
+unity*-bridge/Obj/
+unity*-bridge/Logs/
+unity*-bridge/UserSettings/
+unity*-bridge/MemoryCaptures/
+unity*-bridge/Recordings/
+unity*-bridge/Build/
+unity*-bridge/Builds/
+unity*-bridge/_Temp
+unity*-bridge/Packages/v8
+
+# IDE 工程文件（由 Unity 每次重新生成，且带本机绝对路径，天然会冲突）
+unity*-bridge/*.csproj
+unity*-bridge/*.sln
+unity*-bridge/*.user
+unity*-bridge/*.pidb
+unity*-bridge/*.pidb.meta
+unity*-bridge/*.pdb.meta
+unity*-bridge/*.mdb.meta
+unity*-bridge/*.unityproj
+unity*-bridge/*.booproj
+unity*-bridge/*.svd
+unity*-bridge/*.opendb
+unity*-bridge/*.VC.db
+unity*-bridge/.vscode/
+unity*-bridge/.vs/
+unity*-bridge/.idea/
+unity*-bridge/crashlytics-build.properties
+unity*-bridge/sysinfo.txt
+
+# 打包产物
+unity*-bridge/*.apk
+unity*-bridge/*.aab
+unity*-bridge/*.unitypackage
+
+# 打进 Resources 的 JS 包（npm run build:unity 生成 Assets/HaoTS/Resources/haots/*.bytes）
+# 以及资产管线产物；对应的目录 *.meta 要保留，Unity 的资源 GUID 靠它稳定
+unity*-bridge/Assets/HaoTS/Resources/
+unity*-bridge/Assets/HaoTS/Scenes/
+unity*-bridge/Assets/HaoTS/Generated/
+
+unity*-bridge/Assets/HaoTS/Resources.meta
+unity*-bridge/Assets/HaoTS/Scenes.meta
+unity*-bridge/Assets/HaoTS/Generated.meta
+
+
+# ================================================================ 第三方 / 安装产物
+# Puerts 运行包（体积大，用 `npm run setup:unity` 重新拉取）
+#
+# 用 `core/**`（忽略目录内容）而不是 `core/`（忽略目录本身）：目录被整体忽略时，
+# 下面的 ! 例外规则不生效 —— git 根本不会进入被忽略的目录。
+unity*-bridge/Packages/core/**
+unity*-bridge/Packages/nodejs/**
+
+# IL2CPP 桥接产物要入库：Tools/PuerTS/Generate il2cpp/* 会往
+# Packages/com.tencent.puerts.core/Plugins/puerts_il2cpp/ 写 C++ 源码与头文件，
+# 换机器无法重建（需要完全一致的绑定配置 + 对应平台的编译工具链），丢了真机链接会失败。
+# 注意中间目录也要逐级放行，否则 git 无法下探到该目录。
+!unity*-bridge/Packages/core/Plugins/
+!unity*-bridge/Packages/core/Plugins/puerts_il2cpp/
+!unity*-bridge/Packages/core/Plugins/puerts_il2cpp/**
+
+# 上游 puerts 源码仓库（本地参考用，不入版本库）
+puerts-master/
+
+# 资产管线把源资产复制到各示例的 public 目录（可重新生成）
+games/*/public/assets/
+
+# 微信小游戏产物（npm run build:weixin 生成）
+# config.json / game.json / project.config.json 是工程配置，要入库；game.js 与分包是产物
+weixin/game.js
+weixin/assets/
+weixin/physics/
+weixin/libs/
+weixin/bundle/
+# 开发者工具的本机私有设置（含个人 appid、编译条件）
+weixin/project.private.config.json
+
+# 图集产物（npm run assets 生成：assets/atlas/*.png 与 assets/atlas.json）
+assets/atlas/
+assets/atlas.json
+
+# 浏览器自动化工具的临时产物
+.playwright-cli/
+playwright-report/
+
+# 远程资源产物（CDN 上传用，由 npm run assets 生成）
+games/*/public/remote/
+weixin/remote/
+
+# Web 生产构建产物
+dist/
+games
+assets

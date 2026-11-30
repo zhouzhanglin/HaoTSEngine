@@ -1,0 +1,1076 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HaoTS 资源说明编辑器</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d1117;
+      --panel: #161b22;
+      --panel-2: #1c2330;
+      --line: #30363d;
+      --text: #e6edf3;
+      --dim: #8b949e;
+      --accent: #58a6ff;
+      --ok: #3fb950;
+      --warn: #d29922;
+      --bad: #f85149;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 5px 11px;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    button.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+    button.primary:hover:not(:disabled) { background: #388bfd; }
+    button.danger { color: var(--bad); }
+    input, textarea, select {
+      width: 100%;
+      background: #0d1117;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 6px 8px;
+      outline: none;
+    }
+    input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+    textarea { resize: vertical; min-height: 64px; }
+    .topbar {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+    }
+    .topbar h1 { font-size: 14px; margin: 0 8px 0 0; font-weight: 600; white-space: nowrap; }
+    .topbar .spacer { flex: 1; }
+    #status { color: var(--dim); white-space: nowrap; }
+    #status.dirty { color: var(--warn); }
+    #status.error { color: var(--bad); }
+    .main { flex: 1; display: grid; grid-template-columns: 320px 1fr; min-height: 0; }
+    .sidebar { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+    .search-wrap { padding: 10px; border-bottom: 1px solid var(--line); }
+    #list { flex: 1; overflow: auto; padding: 6px; }
+    .tree-root {
+      position: sticky;
+      top: -6px;
+      z-index: 1;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+      margin: -6px -6px 6px;
+      padding: 9px 10px;
+      color: var(--text);
+    }
+    .tree-dir {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      color: var(--dim);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      user-select: none;
+    }
+    .tree-dir:hover { background: var(--panel-2); color: var(--text); }
+    .tree-dir.active { background: #1f6feb22; box-shadow: inset 0 0 0 1px #1f6feb; color: var(--text); }
+    .atlas-tag {
+      flex: none;
+      font-size: 9px;
+      letter-spacing: 0;
+      color: var(--ok);
+      border: 1px solid #3fb95055;
+      border-radius: 8px;
+      padding: 0 5px;
+    }
+    .remote-tag {
+      flex: none;
+      font-size: 9px;
+      letter-spacing: 0;
+      color: var(--accent);
+      border: 1px solid #58a6ff55;
+      border-radius: 8px;
+      padding: 0 5px;
+    }
+    .tree-dir .twisty { width: 10px; flex: none; font-size: 10px; opacity: .85; }
+    .tree-dir .dirname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tree-dir .count { margin-left: auto; flex: none; opacity: .7; font-size: 10px; }
+    .tree-children { margin-left: 12px; padding-left: 2px; border-left: 1px solid var(--line); }
+    .item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .item:hover { background: var(--panel-2); }
+    .item.active { background: #1f6feb22; border-color: #1f6feb; }
+    .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .item .badge { font-size: 10px; color: var(--dim); border: 1px solid var(--line); border-radius: 8px; padding: 0 5px; flex: none; }
+    .item .badge.undoc { color: var(--warn); border-color: #d2992255; }
+    .item .badge.dot { color: var(--accent); border-color: #58a6ff55; }
+    .item .badge.atlas { color: var(--ok); border-color: #3fb95055; }
+    .item .badge.remote { color: var(--accent); border-color: #58a6ff55; }
+    .item .badge.missing { color: var(--bad); border-color: #f8514955; }
+    .tree-file .name { font-size: 12px; }
+    .detail { overflow: auto; padding: 16px 20px 40px; }
+    .detail .empty { color: var(--dim); margin-top: 60px; text-align: center; }
+    .section { margin-bottom: 18px; }
+    .section > h2 { font-size: 12px; color: var(--dim); font-weight: 600; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .05em; }
+    .kv { display: grid; grid-template-columns: 92px 1fr; gap: 6px 10px; align-items: center; font-size: 12px; }
+    .kv .k { color: var(--dim); }
+    .kv .v { word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .preview {
+      background: #0a0d12;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      min-height: 90px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+    }
+    .stage { position: relative; display: inline-block; line-height: 0; }
+    .stage img { display: block; max-width: 100%; max-height: 46vh; width: auto; height: auto; }
+    .overlay { position: absolute; inset: 0; pointer-events: none; }
+    .slice-line {
+      position: absolute;
+      background: #f0883e;
+      box-shadow: 0 0 0 1px #00000066;
+      pointer-events: none;
+    }
+    .slice-line.v { top: 0; bottom: 0; width: 1px; }
+    .slice-line.h { left: 0; right: 0; height: 1px; }
+    .handle {
+      position: absolute;
+      background: #f0883e;
+      border: 1px solid #000;
+      border-radius: 3px;
+      pointer-events: auto;
+      cursor: ew-resize;
+    }
+    .handle.v { width: 9px; height: 18px; top: 50%; margin-top: -9px; margin-left: -4px; }
+    .handle.h { height: 9px; width: 18px; left: 50%; margin-left: -9px; margin-top: -4px; cursor: ns-resize; }
+    .slice-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .slice-grid label { display: block; font-size: 11px; color: var(--dim); }
+    .slice-grid label input { margin-top: 4px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .row > .grow { flex: 1; }
+    .hint { color: var(--dim); font-size: 11px; margin: 6px 0 0; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    #toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 14px;
+      box-shadow: 0 8px 24px #0008;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: .18s;
+      pointer-events: none;
+      max-width: 420px;
+    }
+    #toast.show { opacity: 1; transform: none; }
+    #toast.bad { border-color: var(--bad); }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>资源说明编辑器</h1>
+    <span id="status">加载中…</span>
+    <span class="spacer"></span>
+    <button id="btn-reload">重新载入</button>
+    <button id="btn-save" class="primary" disabled>保存 (Ctrl+S)</button>
+  </div>
+
+  <div class="main">
+    <aside class="sidebar">
+      <div class="search-wrap">
+        <input id="search" placeholder="搜索路径 / 描述 / 标签" autocomplete="off" />
+      </div>
+      <div id="list"></div>
+    </aside>
+
+    <section class="detail" id="detail">
+      <div class="empty">从左侧选择一个资产，或在「未登记文件」里点「登记」</div>
+    </section>
+  </div>
+
+  <div id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg']);
+  const AUDIO_EXT = new Set(['.wav', '.mp3', '.ogg']);
+  const state = {
+    manifest: null,
+    files: [],
+    selected: null,
+    /** 当前选中的目录（key 为相对 assets/ 的路径，根目录是空串）；选中目录时右侧显示图集设置 */
+    selectedDir: null,
+    dirty: false,
+    imageSize: { w: 0, h: 0 },
+    // 目录树：新发现的目录默认展开；用户折叠过的目录不再被自动展开
+    expanded: new Set(['']),
+    knownDirs: new Set(['']),
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+
+  let toastTimer = 0;
+  function toast(message, bad = false) {
+    const el = $('toast');
+    el.textContent = message;
+    el.className = bad ? 'show bad' : 'show';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = ''; }, 3200);
+  }
+
+  function setStatus(message, kind = '') {
+    const el = $('status');
+    el.textContent = message;
+    el.className = kind;
+  }
+
+  function markDirty() {
+    state.dirty = true;
+    $('btn-save').disabled = false;
+    setStatus('有未保存的修改', 'dirty');
+  }
+
+  function current() {
+    return state.manifest.assets.find((asset) => asset.path === state.selected) ?? null;
+  }
+
+  const normalizeDir = (value) => String(value ?? '').replace(/^\/+|\/+$/g, '');
+
+  function ensureAtlas() {
+    if (!state.manifest.atlas) state.manifest.atlas = {};
+    return state.manifest.atlas;
+  }
+
+  function atlasGroups() {
+    return state.manifest?.atlas?.groups ?? [];
+  }
+
+  function atlasGroupOf(dir) {
+    return atlasGroups().find((group) => normalizeDir(group.dir) === dir) ?? null;
+  }
+
+  /** 与资产管线一致：source 等于 dir 或以 dir/ 开头才算进了该图集 */
+  function isInAtlas(source) {
+    return atlasGroups().some((group) => {
+      const dir = normalizeDir(group.dir);
+      return dir !== '' && source.startsWith(`${dir}/`);
+    });
+  }
+
+  // ---- 远程资源（CDN）：目录级标记 + 多 tag，语义与 atlas.groups 一致（含子目录）----
+
+  function ensureRemote() {
+    if (!state.manifest.remote) state.manifest.remote = {};
+    return state.manifest.remote;
+  }
+
+  function remoteDirs() {
+    return state.manifest?.remote?.dirs ?? [];
+  }
+
+  function remoteEntryOf(dir) {
+    return remoteDirs().find((entry) => normalizeDir(entry.dir) === dir) ?? null;
+  }
+
+  /** 与资产管线一致：source 等于 dir 或以 dir/ 开头才算远程（目录递归生效） */
+  function isRemoteSource(source) {
+    return remoteDirs().some((entry) => {
+      const dir = normalizeDir(entry.dir);
+      return dir !== '' && (source === dir || source.startsWith(`${dir}/`));
+    });
+  }
+
+  /** 命中链上所有远程条目的 tag 并集（子目录叠加父目录的 tag） */
+  function remoteTagsOf(source) {
+    const tags = [];
+    for (const entry of remoteDirs()) {
+      const dir = normalizeDir(entry.dir);
+      if (dir === '' || !(source === dir || source.startsWith(`${dir}/`))) continue;
+      for (const tag of entry.tags ?? []) {
+        if (!tags.includes(tag)) tags.push(tag);
+      }
+    }
+    return tags;
+  }
+
+  function normalizeTags(value) {
+    const list = Array.isArray(value) ? value : String(value ?? '').split(',');
+    const out = [];
+    for (const raw of list) {
+      const tag = String(raw ?? '').trim();
+      if (tag && !out.includes(tag)) out.push(tag);
+    }
+    return out;
+  }
+
+  /** 某目录（含子目录）下的真实文件（state.files 来自磁盘，含未登记文件与 Hao2D 资源） */
+  function filesUnder(dir) {
+    return state.files.filter(
+      (file) => file.source === dir || file.source.startsWith(`${dir}/`),
+    );
+  }
+
+  /** 其中真正会走 CDN 的文件数（目录级命中，递归） */
+  function remoteFilesUnder(dir) {
+    return filesUnder(dir).filter((file) => isRemoteSource(file.source)).length;
+  }
+
+  /** 空 remote 节点不留在 manifest 里（与 atlas 的处理一致） */
+  function pruneRemote() {
+    const remote = state.manifest.remote;
+    if (!remote) return;
+    if (Array.isArray(remote.dirs) && remote.dirs.length === 0) delete remote.dirs;
+    if (!remote.baseUrl) delete remote.baseUrl;
+    if (Object.keys(remote).length === 0) delete state.manifest.remote;
+  }
+
+  function setRemoteEntry(dir, enabled, tags) {
+    const remote = ensureRemote();
+    if (!Array.isArray(remote.dirs)) remote.dirs = [];
+    const index = remote.dirs.findIndex((entry) => normalizeDir(entry.dir) === dir);
+    if (enabled) {
+      const nextTags = normalizeTags(tags);
+      if (index < 0) remote.dirs.push(nextTags.length ? { dir, tags: nextTags } : { dir });
+      else if (nextTags.length) remote.dirs[index].tags = nextTags;
+      else delete remote.dirs[index].tags;
+    } else if (index >= 0) {
+      remote.dirs.splice(index, 1);
+    }
+    pruneRemote();
+    markDirty();
+    renderList();
+    renderDetail();
+  }
+
+  function notesOf(asset, create = false) {
+    if (!asset.notes && create) asset.notes = {};
+    return asset.notes ?? {};
+  }
+
+  function assetUrl(source) {
+    return '/asset/' + source.split('/').map(encodeURIComponent).join('/');
+  }
+
+  // ---------------------------------------------------------------- 数据
+
+  async function load() {
+    const [manifestRes, scanRes] = await Promise.all([
+      fetch('/api/manifest'), fetch('/api/scan'),
+    ]);
+    if (!manifestRes.ok || !scanRes.ok) throw new Error('读取 assets/manifest.json 失败');
+    state.manifest = await manifestRes.json();
+    state.files = (await scanRes.json()).files ?? [];
+    state.dirty = false;
+    $('btn-save').disabled = true;
+    if (state.selectedDir !== null) {
+      state.selected = null;
+    } else if (!current()) {
+      state.selected = state.manifest.assets[0]?.path ?? null;
+    }
+    renderList();
+    renderDetail();
+    const count = state.manifest.assets.length;
+    setStatus(`已载入 ${count} 个资产（assets/manifest.json）`);
+  }
+
+  async function save() {
+    if (!state.dirty) return;
+    $('btn-save').disabled = true;
+    setStatus('保存中…');
+    try {
+      const res = await fetch('/api/manifest', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.manifest),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? res.statusText);
+      state.dirty = false;
+      const warnings = data.warnings ?? [];
+      setStatus(`已保存 ${data.count} 个资产` + (warnings.length ? ` · ${warnings.length} 条警告` : ''));
+      toast(warnings.length ? `已保存，但有警告：${warnings.join('；')}` : '已保存，旧版已备份到 .cache/asset-editor/');
+      await load();
+    } catch (error) {
+      $('btn-save').disabled = false;
+      setStatus('保存失败', 'error');
+      toast(String(error.message ?? error), true);
+    }
+  }
+
+  // ---------------------------------------------------------------- 列表
+
+  /** 把「已登记资产」与「磁盘上未登记文件」合成一份按目录层级组织的树 */
+  function buildTree(keyword) {
+    const entries = new Map();
+    for (const file of state.files) {
+      entries.set(file.source, { source: file.source, asset: null, missing: false });
+    }
+    for (const asset of state.manifest.assets) {
+      const hit = entries.get(asset.source);
+      if (hit) hit.asset = asset;
+      else entries.set(asset.source, { source: asset.source, asset, missing: true });
+    }
+
+    const root = { key: '', name: 'assets', dirs: new Map(), files: [] };
+    for (const entry of entries.values()) {
+      if (keyword) {
+        const notes = entry.asset?.notes ?? {};
+        const haystack = [
+          entry.source, entry.asset?.path ?? '', notes.description ?? '',
+          (notes.tags ?? []).join(' '), notes.aiHint ?? '',
+        ].join(' ').toLowerCase();
+        if (!haystack.includes(keyword)) continue;
+      }
+
+      const parts = entry.source.split('/');
+      let node = root;
+      for (let i = 0; i < parts.length - 1; i++) {
+        const key = parts.slice(0, i + 1).join('/');
+        if (!node.dirs.has(key)) {
+          node.dirs.set(key, { key, name: parts[i], dirs: new Map(), files: [] });
+          // 只对新出现的目录默认展开，保留用户手动折叠的状态
+          if (!state.knownDirs.has(key)) {
+            state.knownDirs.add(key);
+            state.expanded.add(key);
+          }
+        }
+        node = node.dirs.get(key);
+      }
+      node.files.push(entry);
+    }
+    return root;
+  }
+
+  function countEntries(node) {
+    let total = node.files.length;
+    for (const dir of node.dirs.values()) total += countEntries(dir);
+    return total;
+  }
+
+  function renderNodes(node, forceExpand) {
+    let html = '';
+    const dirs = [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name));
+    for (const dir of dirs) {
+      const open = forceExpand || state.expanded.has(dir.key);
+      const group = atlasGroupOf(dir.key);
+      html += `<div class="tree-dir ${state.selectedDir === dir.key ? 'active' : ''}" data-dir="${esc(dir.key)}">
+        <span class="twisty" data-twisty="${esc(dir.key)}">${open ? '▾' : '▸'}</span>
+        <span class="dirname" title="${esc(dir.key)}/">${esc(dir.name)}</span>
+        ${group ? `<span class="atlas-tag" title="打包进图集 ${esc(group.name || dir.key)}">图集</span>` : ''}
+        ${remoteEntryOf(dir.key) ? `<span class="remote-tag" title="远程资源（CDN）：${esc((remoteEntryOf(dir.key).tags ?? []).join('、') || '未设 tag')}">远</span>` : ''}
+        <span class="count">${countEntries(dir)}</span>
+      </div>`;
+      if (open) html += `<div class="tree-children">${renderNodes(dir, forceExpand)}</div>`;
+    }
+
+    const files = [...node.files].sort((a, b) => a.source.localeCompare(b.source));
+    for (const entry of files) {
+      const label = entry.source.split('/').pop();
+      if (entry.asset) {
+        const asset = entry.asset;
+        const notes = asset.notes ?? {};
+        const inAtlas = isInAtlas(asset.source);
+        const packed = inAtlas && asset.atlasExclude !== true;
+        const badges =
+          (packed ? '<span class="badge atlas" title="会打进图集">A</span>' : '') +
+          (inAtlas && asset.atlasExclude === true
+            ? '<span class="badge" title="不参与图集，单独导出">单</span>'
+            : '') +
+          (isRemoteSource(asset.source)
+            ? '<span class="badge remote" title="远程资源（CDN）：导出到 remote/ 并带 hash">远</span>'
+            : '') +
+          (notes.nineSlice ? '<span class="badge dot" title="已设置九宫格">9</span>' : '') +
+          (notes.description ? '' : '<span class="badge undoc">无描述</span>') +
+          (entry.missing ? '<span class="badge missing" title="清单里有，但源文件不存在">缺文件</span>' : '');
+        html += `<div class="item tree-file ${asset.path === state.selected ? 'active' : ''}"
+          data-path="${esc(asset.path)}" title="${esc(asset.path)}">
+          <span class="name">${esc(label)}</span>${badges}
+        </div>`;
+      } else {
+        html += `<div class="item tree-file" data-source="${esc(entry.source)}" title="${esc(entry.source)}">
+          <span class="name">${esc(label)}</span><span class="badge">登记</span>
+        </div>`;
+      }
+    }
+    return html;
+  }
+
+  function renderList() {
+    const keyword = $('search').value.trim().toLowerCase();
+    const tree = buildTree(keyword);
+    const rootOpen = keyword.length > 0 || state.expanded.has('');
+    const total = countEntries(tree);
+
+    let html = `<div class="tree-dir tree-root ${state.selectedDir === '' ? 'active' : ''}" data-dir="">
+      <span class="twisty" data-twisty="">${rootOpen ? '▾' : '▸'}</span>
+      <span class="dirname">assets/</span>
+      <span class="count">${total}</span>
+    </div>`;
+    if (rootOpen) {
+      const children = renderNodes(tree, keyword.length > 0);
+      html += children
+        ? `<div class="tree-children">${children}</div>`
+        : '<div class="tree-children" style="padding: 10px 8px; color: var(--dim);">没有匹配的资产</div>';
+    }
+
+    const list = $('list');
+    list.innerHTML = html;
+    list.querySelectorAll('[data-twisty]').forEach((el) => {
+      el.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const key = el.dataset.twisty;
+        if (state.expanded.has(key)) state.expanded.delete(key);
+        else state.expanded.add(key);
+        renderList();
+      });
+    });
+    list.querySelectorAll('.tree-dir').forEach((el) => {
+      el.addEventListener('click', () => {
+        const key = el.dataset.dir;
+        state.selectedDir = key;
+        state.selected = null;
+        state.expanded.add(key);
+        renderList();
+        renderDetail();
+      });
+    });
+    list.querySelectorAll('[data-path]').forEach((el) => {
+      el.addEventListener('click', () => {
+        state.selected = el.dataset.path;
+        state.selectedDir = null;
+        renderList();
+        renderDetail();
+      });
+    });
+    list.querySelectorAll('[data-source]').forEach((el) => {
+      el.addEventListener('click', () => register(el.dataset.source));
+    });
+  }
+
+  function register(source) {
+    if (state.manifest.assets.some((asset) => asset.source === source)) return;
+    const base = source.replace(/\.[^./]+$/, '');
+    const asset = {
+      path: `res://${source}`,
+      source,
+      unity: `haots/${base}`,
+      notes: { description: '', tags: [], aiHint: '' },
+    };
+    state.manifest.assets.push(asset);
+    state.selected = asset.path;
+    state.selectedDir = null;
+    state.files.forEach((file) => { if (file.source === source) file.registered = true; });
+    markDirty();
+    renderList();
+    renderDetail();
+    toast('已加入清单，填好说明后记得保存');
+  }
+
+  // ---------------------------------------------------------------- 详情
+
+  function renderDetail() {
+    const detail = $('detail');
+    if (state.selectedDir !== null) {
+      renderDirDetail(detail, state.selectedDir);
+      return;
+    }
+
+    const asset = current();
+    if (!asset) {
+      detail.innerHTML = '<div class="empty">从左侧选择一个资产，或点击目录设置图集</div>';
+      return;
+    }
+    state.imageSize = { w: 0, h: 0 };
+    const notes = asset.notes ?? {};
+    const ext = (asset.source.match(/\.[^./]+$/) ?? [''])[0].toLowerCase();
+    const isImage = IMAGE_EXT.has(ext);
+    const isAudio = AUDIO_EXT.has(ext);
+    const slice = notes.nineSlice;
+    const inAtlas = isInAtlas(asset.source);
+    const assetDir = asset.source.includes('/')
+      ? asset.source.slice(0, asset.source.lastIndexOf('/'))
+      : '';
+
+    detail.innerHTML = `
+      <div class="section">
+        <h2>契约字段（资产管线依赖，只读）</h2>
+        <div class="kv">
+          <span class="k">res:// 路径</span><span class="v">${esc(asset.path)}</span>
+          <span class="k">源文件</span><span class="v">assets/${esc(asset.source)}</span>
+          <span class="k">Unity</span><span class="v">${esc(asset.unity ?? '（未设置，管线按源文件路径同步）')}</span>
+        </div>
+      </div>
+
+      ${
+        isRemoteSource(asset.source)
+          ? `<div class="section">
+              <h2>远程（CDN）</h2>
+              <div class="kv">
+                <span class="k">导出位置</span><span class="v">remote/${esc(asset.source)}（文件名带内容 hash）</span>
+                <span class="k">tags</span><span class="v">${esc(remoteTagsOf(asset.source).join(', ') || '（所属目录未设 tag）')}</span>
+              </div>
+              <p class="hint">所属目录已设为远程：本地包内不再包含该文件，运行时通过 <span class="mono">remote.json</span> 自动解析到 CDN 地址。</p>
+            </div>`
+          : ''
+      }
+
+      <div class="section">
+        <h2>预览</h2>
+        <div class="preview" id="preview"></div>
+      </div>
+
+      ${inAtlas ? `<div class="section">
+        <h2>图集</h2>
+        <label class="row" style="gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="f-atlas-exclude" ${asset.atlasExclude === true ? 'checked' : ''} style="width: auto;" />
+          <span>不参与图集（单独导出到 Web / Unity）</span>
+        </label>
+        <p class="hint">所属目录 <span class="mono">${esc(assetDir)}/</span> 已启用图集；取消勾选会打进图集，勾选后保持独立文件。</p>
+      </div>` : ''}
+
+      <div class="section">
+        <h2>说明（给 AI 与开发者看，运行时不读取）</h2>
+        <div class="kv" style="grid-template-columns: 92px 1fr; align-items: start;">
+          <span class="k" style="padding-top: 7px;">用途描述</span>
+          <textarea id="f-description" placeholder="例如：主菜单『开始游戏』按钮底图，常态蓝、按下变亮；不要用于弹窗按钮">${esc(notes.description ?? '')}</textarea>
+          <span class="k" style="padding-top: 7px;">标签</span>
+          <input id="f-tags" value="${esc((notes.tags ?? []).join(', '))}" placeholder="ui, button, common（英文逗号分隔）" />
+          <span class="k" style="padding-top: 7px;">补充备注</span>
+          <textarea id="f-aiHint" placeholder="给 AI 的额外提示，例如：横向拉伸时中间文字区保持居中">${esc(notes.aiHint ?? '')}</textarea>
+        </div>
+      </div>
+
+      <div class="section">
+        <h2>九宫格（9-slice）</h2>
+        <div id="slice-block">
+          ${slice ? sliceControls(slice) : '<div class="row"><span class="hint">未设置。UI 碎图常需要九宫格信息，供 AI 生成正确的拉伸代码。</span><span class="grow"></span><button id="btn-slice-add">启用九宫格</button></div>'}
+        </div>
+        <p class="hint">数值是相对原图四边的内缩距离；可在预览里直接拖动橙色线。保存后重跑 <span class="mono">npm run assets</span> 生成切片表（导出时四舍五入为整数，Unity 的 slice 只接受整数像素），Web 与 Unity 会自动按 <span class="mono">res://</span> 路径应用九宫格。</p>
+      </div>
+
+      <div class="section">
+        <div class="row">
+          <button id="btn-remove" class="danger">从清单移除此条目</button>
+          <span class="hint">只移除 manifest.json 里的登记，不删除源文件。</span>
+        </div>
+      </div>
+    `;
+
+    renderPreview(asset, isImage, isAudio, ext);
+    bindDetail(asset, isImage);
+
+    if (inAtlas) {
+      $('f-atlas-exclude')?.addEventListener('change', (event) => {
+        if (event.target.checked) asset.atlasExclude = true;
+        else delete asset.atlasExclude;
+        markDirty();
+        renderList();
+      });
+    }
+  }
+
+  /** 选中目录时的右侧面板：图集开关 + 图集名 + 入集/排除统计 */
+  function renderDirDetail(detail, dir) {
+    const assets = state.manifest.assets.filter((asset) =>
+      dir === '' ? true : asset.source.startsWith(`${dir}/`),
+    );
+    const group = atlasGroupOf(dir);
+    const isRoot = dir === '';
+    const packed = group ? assets.filter((asset) => asset.atlasExclude !== true).length : 0;
+    const excluded = group ? assets.filter((asset) => asset.atlasExclude === true).length : 0;
+    const others = atlasGroups()
+      .map((item) => normalizeDir(item.dir))
+      .filter((item) => item !== dir);
+    const atlasPadding = Math.max(3, Math.round(Number(state.manifest.atlas?.padding ?? 3)));
+    const atlasMaxSize = Math.round(Number(state.manifest.atlas?.maxSize ?? 2048));
+    const remoteEntry = isRoot ? null : remoteEntryOf(dir);
+    const remoteBase = state.manifest.remote?.baseUrl ?? '';
+    const remoteAssets = assets.filter((asset) => isRemoteSource(asset.source));
+    const inheritedRemote = !remoteEntry && remoteFilesUnder(dir) > 0;
+    const remoteFileCount = remoteFilesUnder(dir);
+
+    detail.innerHTML = `
+      <div class="section">
+        <h2>目录</h2>
+        <div class="kv">
+          <span class="k">路径</span><span class="v">assets/${esc(dir)}${dir ? '/' : ''}</span>
+          <span class="k">资产数</span><span class="v">${assets.length}</span>
+        </div>
+      </div>
+
+      <div class="section">
+        <h2>远程资源（CDN）</h2>
+        ${
+          isRoot
+            ? `<div class="kv">
+                 <span class="k">CDN 基址</span>
+                 <input id="f-remote-base" placeholder="https://cdn.example.com/haots（留空 = 同源相对路径）" value="${esc(remoteBase)}" />
+               </div>
+               <p class="hint">根目录本身不能设远程，这里是<b>全局基址</b>：所有远程资源都拼在它后面。微信端还可用 <span class="mono">weixin/config.json</span> 的 <span class="mono">remoteBase</span> 覆盖。</p>
+               <p class="hint">${
+                 remoteDirs().length
+                   ? '已设远程的目录：' +
+                     remoteDirs()
+                       .map((entry) => `<span class="mono">${esc(normalizeDir(entry.dir))}/</span>`)
+                       .join('、') +
+                     `（共 ${remoteFilesUnder('')} 个文件走 CDN）`
+                   : '还没有目录被设为远程。'
+               }</p>`
+            : `<label class="row" style="gap: 8px; cursor: pointer;">
+                 <input type="checkbox" id="f-remote-enabled" ${remoteEntry ? 'checked' : ''} style="width: auto;" />
+                 <span>该目录走远程（CDN）</span>
+               </label>
+               <p class="hint">启用后该目录（含子目录）的资产导出到 <span class="mono">remote/</span> 并带内容 hash，供上传 CDN；本地包内不再包含它们。</p>
+               ${
+                 remoteEntry
+                   ? `<div class="kv" style="margin-top: 10px;">
+                        <span class="k">标签</span>
+                        <input id="f-remote-tags" placeholder="逗号分隔，例如 ui, common" value="${esc((remoteEntry.tags ?? []).join(', '))}" />
+                        <span class="k">远程文件</span><span class="v">${remoteFileCount} 个（含未登记文件 / Hao2D）</span>
+                        ${
+                          group
+                            ? `<span class="k">图集页</span><span class="v">随远程导出（${esc(group.name || dir.replace(/\//g, '-'))}.png 等）</span>`
+                            : ''
+                        }
+                      </div>
+                      <p class="hint">标签用于运行时按 tag 预加载（<span class="mono">assets.preloadByTags(['ui'])</span>）；子目录会继承本目录的 tag。</p>`
+                   : inheritedRemote
+                     ? `<p class="hint">该目录下有 ${remoteFileCount} 个文件被<b>上级目录</b>设为远程（继承生效）。</p>`
+                     : ''
+               }
+               ${remoteBase ? '' : '<p class="hint">还没设置 CDN 基址：点根目录 <span class="mono">assets/</span> 填一次即可。</p>'}`
+        }
+      </div>
+
+      <div class="section">
+        <h2>图集</h2>
+        ${
+          isRoot
+            ? '<p class="hint">根目录不能整体打图集，请选择具体子目录（例如 <span class="mono">ui/</span>）。</p>'
+            : `<label class="row" style="gap: 8px; cursor: pointer;">
+                <input type="checkbox" id="f-atlas-enabled" ${group ? 'checked' : ''} style="width: auto;" />
+                <span>打包成图集</span>
+              </label>
+              <p class="hint">启用后该目录（含子目录）下的图片会拼成一张 PNG，导出时只输出图集与图集配置；标了「不参与图集」的图片仍单独导出。</p>
+              ${
+                group
+                  ? `<div class="kv" style="margin-top: 10px;">
+                      <span class="k">图集名</span><input id="f-atlas-name" value="${esc(group.name || dir.replace(/\//g, '-'))}" />
+                      <span class="k">入集</span><span class="v">${packed} 张</span>
+                      <span class="k">排除</span><span class="v">${excluded} 张</span>
+                      <span class="k">碎图间距</span>
+                      <div class="row" style="gap: 6px;">
+                        <input id="f-atlas-padding" type="number" min="3" max="64" step="1" value="${atlasPadding}" style="width: 76px;" />
+                        <span class="hint" style="margin: 0;">px，默认 3，最小 3</span>
+                      </div>
+                      <span class="k">单页上限</span>
+                      <div class="row" style="gap: 6px;">
+                        <input id="f-atlas-maxsize" type="number" min="256" max="4096" step="256" value="${atlasMaxSize}" style="width: 88px;" />
+                        <span class="hint" style="margin: 0;">px，默认 2048</span>
+                      </div>
+                    </div>
+                    <p class="hint">间距与单页上限是全局设置（所有图集共用）；超出上限会自动续页（页名 <span class="mono">${esc(dir.replace(/\//g, '-'))}-1</span>、<span class="mono">-2</span>…）。最终尺寸在 <span class="mono">npm run assets</span> 时计算。</p>`
+                  : ''
+              }
+              ${
+                others.length
+                  ? `<p class="hint">已启用的其它图集：${others.map((item) => `<span class="mono">${esc(item)}/</span>`).join('、')}</p>`
+                  : ''
+              }`
+        }
+      </div>
+    `;
+
+    $('f-remote-base')?.addEventListener('change', (event) => {
+      const value = String(event.target.value ?? '').trim();
+      const remote = ensureRemote();
+      if (value) remote.baseUrl = value;
+      else delete remote.baseUrl;
+      pruneRemote();
+      markDirty();
+      renderList();
+      renderDetail();
+    });
+
+    if (isRoot) return;
+    $('f-remote-enabled')?.addEventListener('change', (event) => {
+      setRemoteEntry(dir, event.target.checked, remoteEntry?.tags ?? []);
+    });
+    $('f-remote-tags')?.addEventListener('change', (event) => {
+      setRemoteEntry(dir, true, event.target.value);
+    });
+    $('f-atlas-enabled')?.addEventListener('change', (event) => {
+      setAtlasGroup(dir, event.target.checked);
+    });
+    $('f-atlas-name')?.addEventListener('change', (event) => {
+      const target = atlasGroupOf(dir);
+      const name = event.target.value.trim();
+      if (!target || !name) return;
+      target.name = name;
+      markDirty();
+      renderList();
+    });
+    $('f-atlas-padding')?.addEventListener('change', (event) => {
+      // 至少 3px：双线性采样下更小的间距会把相邻碎图带进来
+      const value = Math.min(64, Math.max(3, Math.round(Number(event.target.value) || 3)));
+      ensureAtlas().padding = value;
+      event.target.value = String(value);
+      markDirty();
+    });
+    $('f-atlas-maxsize')?.addEventListener('change', (event) => {
+      const value = Math.min(4096, Math.max(256, Math.round(Number(event.target.value) || 2048)));
+      ensureAtlas().maxSize = value;
+      event.target.value = String(value);
+      markDirty();
+    });
+  }
+
+  function setAtlasGroup(dir, enabled) {
+    const atlas = ensureAtlas();
+    if (!Array.isArray(atlas.groups)) atlas.groups = [];
+    const index = atlas.groups.findIndex((group) => normalizeDir(group.dir) === dir);
+    if (enabled && index < 0) atlas.groups.push({ dir, name: dir.replace(/\//g, '-') });
+    if (!enabled && index >= 0) atlas.groups.splice(index, 1);
+    // 没有任何图集时把整个 atlas 节点清掉，避免 manifest 里留下空配置
+    if (atlas.groups.length === 0) delete state.manifest.atlas;
+    markDirty();
+    renderList();
+    renderDetail();
+  }
+
+  function sliceControls(slice) {
+    const fields = [['left', '左'], ['top', '上'], ['right', '右'], ['bottom', '下']];
+    return `
+      <div class="row" style="margin-bottom: 8px;">
+        <select id="f-unit" style="width: 88px;">
+          <option value="px" ${slice.unit !== '%' ? 'selected' : ''}>px</option>
+          <option value="%" ${slice.unit === '%' ? 'selected' : ''}>%</option>
+        </select>
+        <span class="grow"></span>
+        <button id="btn-slice-remove" class="danger">移除九宫格</button>
+      </div>
+      <div class="slice-grid">
+        ${fields.map(([key, label]) => `
+          <label>${label}<input type="number" min="0" step="1" id="f-${key}" value="${Number(slice[key] ?? 0)}" /></label>
+        `).join('')}
+      </div>`;
+  }
+
+  function renderPreview(asset, isImage, isAudio, ext) {
+    const box = $('preview');
+    const url = assetUrl(asset.source);
+    if (isImage) {
+      box.innerHTML = `<div class="stage" id="stage">
+        <img id="preview-img" src="${esc(url)}" alt="${esc(asset.source)}" />
+        <div class="overlay" id="overlay"></div>
+      </div>`;
+      const img = $('preview-img');
+      const onLoad = () => {
+        state.imageSize = {
+          w: img.naturalWidth || img.clientWidth || 1,
+          h: img.naturalHeight || img.clientHeight || 1,
+        };
+        drawSliceLines();
+      };
+      img.addEventListener('load', onLoad);
+      img.addEventListener('error', () => { box.innerHTML = '<span class="hint">图片加载失败（文件缺失或格式不受浏览器支持）</span>'; });
+      // 命中缓存时 load 可能先于监听触发
+      if (img.complete) onLoad();
+    } else if (isAudio) {
+      box.innerHTML = `<audio controls src="${esc(url)}" style="width: 100%;">浏览器不支持音频预览</audio>`;
+    } else {
+      box.innerHTML = `<span class="hint">${esc(ext || '未知类型')} · 此类型没有内联预览，<a href="${esc(url)}" target="_blank" style="color: var(--accent);">在新标签打开</a></span>`;
+    }
+  }
+
+  function drawSliceLines() {
+    const asset = current();
+    const overlay = $('overlay');
+    const img = $('preview-img');
+    if (!asset || !overlay || !img) return;
+    const notes = notesOf(asset);
+    const slice = notes.nineSlice;
+    if (!slice) { overlay.innerHTML = ''; return; }
+
+    const unit = slice.unit === '%' ? '%' : 'px';
+    const w = state.imageSize.w || img.naturalWidth || 1;
+    const h = state.imageSize.h || img.naturalHeight || 1;
+    const toPercent = (value, total) => unit === '%' ? Math.min(100, Number(value) || 0) : Math.min(100, (Number(value) || 0) / total * 100);
+    const pos = {
+      left: toPercent(slice.left, w),
+      right: 100 - toPercent(slice.right, w),
+      top: toPercent(slice.top, h),
+      bottom: 100 - toPercent(slice.bottom, h),
+    };
+
+    const line = (key, axis) => `
+      <div class="slice-line ${axis}" style="${axis === 'v' ? `left:${pos[key]}%` : `top:${pos[key]}%`}"></div>
+      <div class="handle ${axis}" data-slice="${key}" style="${axis === 'v' ? `left:${pos[key]}%` : `top:${pos[key]}%`}"></div>`;
+    overlay.innerHTML =
+      line('left', 'v') + line('right', 'v') + line('top', 'h') + line('bottom', 'h');
+
+    overlay.querySelectorAll('[data-slice]').forEach((handle) => {
+      handle.addEventListener('pointerdown', (event) => startDrag(event, handle.dataset.slice));
+    });
+  }
+
+  function startDrag(event, key) {
+    event.preventDefault();
+    const stage = $('stage');
+    const img = $('preview-img');
+    if (!stage || !img) return;
+    const rect = img.getBoundingClientRect();
+    const unit = notesOf(current()).nineSlice?.unit === '%' ? '%' : 'px';
+
+    const onMove = (moveEvent) => {
+      const slice = notesOf(current()).nineSlice;
+      if (!slice) return;
+      let value;
+      if (key === 'left') value = (moveEvent.clientX - rect.left) / rect.width;
+      else if (key === 'right') value = (rect.right - moveEvent.clientX) / rect.width;
+      else if (key === 'top') value = (moveEvent.clientY - rect.top) / rect.height;
+      else value = (rect.bottom - moveEvent.clientY) / rect.height;
+
+      const total = (key === 'left' || key === 'right') ? state.imageSize.w : state.imageSize.h;
+      const next = unit === '%' ? value * 100 : value * (total || 1);
+      slice[key] = Math.max(0, Math.round(next * 10) / 10);
+      const input = $(`f-${key}`);
+      if (input) input.value = String(slice[key]);
+      drawSliceLines();
+      markDirty();
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  function bindDetail(asset, isImage) {
+    const bind = (id, key) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        const notes = notesOf(asset, true);
+        if (key === 'tags') notes.tags = el.value.split(',').map((tag) => tag.trim()).filter(Boolean);
+        else notes[key] = el.value;
+        markDirty();
+        renderList();
+      });
+    };
+    bind('f-description', 'description');
+    bind('f-tags', 'tags');
+    bind('f-aiHint', 'aiHint');
+
+    const slice = notesOf(asset).nineSlice;
+    if (slice) {
+      for (const key of ['left', 'top', 'right', 'bottom']) {
+        const el = $(`f-${key}`);
+        el?.addEventListener('input', () => {
+          slice[key] = Math.max(0, Number(el.value) || 0);
+          drawSliceLines();
+          markDirty();
+        });
+      }
+      $('f-unit')?.addEventListener('change', (event) => {
+        slice.unit = event.target.value;
+        drawSliceLines();
+        markDirty();
+      });
+      $('btn-slice-remove')?.addEventListener('click', () => {
+        delete notesOf(asset).nineSlice;
+        markDirty();
+        renderList();
+        renderDetail();
+      });
+    } else {
+      $('btn-slice-add')?.addEventListener('click', () => {
+        notesOf(asset, true).nineSlice = { left: 0, top: 0, right: 0, bottom: 0, unit: 'px' };
+        markDirty();
+        renderList();
+        renderDetail();
+        drawSliceLines();
+      });
+    }
+
+    $('btn-remove')?.addEventListener('click', () => {
+      if (!window.confirm(`从清单移除「${asset.path}」？源文件不会被删除。`)) return;
+      state.manifest.assets = state.manifest.assets.filter((item) => item.path !== asset.path);
+      state.files.forEach((file) => { if (file.source === asset.source) file.registered = false; });
+      state.selected = state.manifest.assets[0]?.path ?? null;
+      markDirty();
+      renderList();
+      renderDetail();
+    });
+
+    if (isImage) drawSliceLines();
+  }
+
+  // ---------------------------------------------------------------- 事件
+
+  $('search').addEventListener('input', renderList);
+  $('btn-save').addEventListener('click', save);
+  $('btn-reload').addEventListener('click', () => {
+    if (state.dirty && !window.confirm('有未保存的修改，确定重新载入？')) return;
+    load().catch((error) => toast(String(error.message ?? error), true));
+  });
+  window.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      save();
+    }
+  });
+  window.addEventListener('beforeunload', (event) => {
+    if (!state.dirty) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
+
+  load().catch((error) => {
+    setStatus('载入失败', 'error');
+    toast(String(error.message ?? error), true);
+  });
+})();
+</script>
+</body>
+</html>

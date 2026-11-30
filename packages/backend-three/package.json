@@ -1,0 +1,31 @@
+{
+  "name": "@haots/backend-three",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "HaoTSGame 的 Three.js 后端（浏览器）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./platform": "./src/platform.ts",
+    "./scene": "./src/scene.ts",
+    "./ugui": "./src/ugui.ts",
+    "./assets": "./src/assets.ts",
+    "./asset-readiness": "./src/asset-readiness.ts",
+    "./sprite-atlas": "./src/sprite-atlas.ts",
+    "./remote": "./src/remote.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@haots/core": "*",
+    "@haots/physics-rapier": "*",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit false --outDir dist --declaration",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}
