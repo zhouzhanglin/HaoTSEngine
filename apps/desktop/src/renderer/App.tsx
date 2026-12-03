@@ -62,11 +62,12 @@ export function App(): JSX.Element {
 
   return (
     <div className="flex h-full flex-col bg-ink-950">
+      <div className="fixed inset-x-0 top-0 z-40 h-12" style={DRAG_STYLE} />
       <div className="flex min-h-0 flex-1">
         <aside className="relative flex w-[232px] shrink-0 flex-col border-r border-white/[0.05] bg-ink-900/50 pt-12">
           <div className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-card-sheen opacity-60" />
 
-          <div className="relative px-4 pb-4">
+          <div className="relative px-4 pb-4" style={DRAG_STYLE}>
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-gradient text-ink-950 shadow-[0_10px_30px_-12px_rgba(34,211,238,0.8)]">
                 <Boxes size={18} />
@@ -148,7 +149,6 @@ export function App(): JSX.Element {
         </aside>
 
         <main className="relative min-w-0 flex-1 overflow-hidden">
-          <div className="absolute left-[80px] right-0 top-0 z-30 h-8" style={DRAG_STYLE} />
           <div key={route.page === 'project' ? `${route.id}:${route.tab}` : route.page} className="h-full animate-fade-up">
             {route.page === 'projects' ? (
               <ProjectsPage onOpen={openProject} onSettings={() => setRoute({ page: 'settings' })} framework={framework} />
