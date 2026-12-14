@@ -33,11 +33,16 @@ const api: HaotsApi = {
     sync: (projectId, req) => invoke('exports:sync', projectId, req),
     remove: (projectId, exportId) => invoke('exports:remove', projectId, exportId),
     reveal: (projectId, exportId) => invoke('exports:reveal', projectId, exportId),
+    runNative: (projectId, exportId) => invoke('exports:runNative', projectId, exportId),
+    openIosXcode: (projectId, exportId) => invoke('exports:openIosXcode', projectId, exportId),
   },
   preview: {
     start: (projectId) => invoke('preview:start', projectId),
     stop: () => invoke('preview:stop'),
     state: () => invoke('preview:state'),
+    startNative: (projectId, options) => invoke('preview:startNative', projectId, options),
+    stopNative: () => invoke('preview:stopNative'),
+    nativeState: () => invoke('preview:nativeState'),
   },
   workspace: {
     export: (projectId, targetDir) => invoke('workspace:export', projectId, targetDir),

@@ -14,6 +14,25 @@ interface FrameworkManifest {
   unityTemplates?: Record<string, string>;
   puertsShared?: string;
   projectTemplate?: string;
+  nativeRunner?: string;
+}
+
+export function resolveNativeRunnerPath(customPath?: string): string | null {
+  const exe = process.platform === 'win32' ? 'hao_runner.exe' : 'hao_runner';
+  const root = frameworkRoot();
+  const candidates = [
+    customPath?.trim() || '',
+    process.env.HAO_RUNNER_BIN || '',
+    path.join(root, 'native-runner', exe),
+    path.resolve(root, '../../../../HaoEngineCpp/build', exe),
+    path.resolve(root, '../../../HaoEngineCpp/build', exe),
+    path.resolve(process.cwd(), '../HaoEngineCpp/build', exe),
+    path.resolve(process.cwd(), '../../HaoEngineCpp/build', exe),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) return candidate;
+  }
+  return null;
 }
 
 export function requireFrameworkRoot(): string {
@@ -84,6 +103,8 @@ export async function getFrameworkInfo(force = false): Promise<FrameworkInfo> {
   const core = existsSync(path.join(puertsDir, 'core/package.json'));
   const v8 = existsSync(path.join(puertsDir, 'v8/package.json'));
 
+  const runnerPath = resolveNativeRunnerPath();
+
   infoCache = {
     version: manifest.version ?? '0.0.0',
     builtAt: manifest.builtAt ?? '',
@@ -95,6 +116,7 @@ export async function getFrameworkInfo(force = false): Promise<FrameworkInfo> {
     puerts: { core, v8, sizeMb: core || v8 ? await directorySizeMb(puertsDir) : 0 },
     nodeModules: existsSync(path.join(root, 'node_modules/esbuild/package.json')),
     projectTemplate: existsSync(path.join(root, manifest.projectTemplate ?? 'tools/project-template', 'package.json')),
+    nativeRunner: { exists: Boolean(runnerPath), path: runnerPath ?? undefined },
   };
   return infoCache;
 }

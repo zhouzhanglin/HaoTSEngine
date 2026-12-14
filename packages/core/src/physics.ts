@@ -133,7 +133,7 @@ export interface IPhysicsWorld {
    * - `unity-physics`：Unity 自带 PhysX（Unity 端**固定使用**，与平台/JS 后端无关），数值与 Rapier 不同；
    * - `none`：未启用物理。
    */
-  readonly kind?: 'rapier' | 'unity-physics' | 'none';
+  readonly kind?: 'rapier' | 'unity-physics' | 'native-physics' | 'none';
   /** 由 EngineBase.boot() 调用，负责加载物理内核（Rapier WASM） */
   init(gravity?: Vec3Like): Promise<void>;
   createBody(entity: IEntity | null, shape: ShapeDesc, options?: BodyOptions): IPhysicsBody;

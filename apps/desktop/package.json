@@ -2,7 +2,7 @@
   "name": "@haots/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "HaoTSGame 桌面客户端：项目管理、资源编辑、三端导出与本地预览",
+  "description": "HaoTSGame 桌面客户端：项目管理、资源编辑、四端导出（Web / 微信 / Unity / Native）与本地/原生预览",
   "main": "./out/main/index.js",
   "author": "HaoTSGame",
   "license": "UNLICENSED",

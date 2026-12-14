@@ -66,6 +66,18 @@ export function SettingsPage({
     if (picked) setForm({ ...form, defaultExportRoot: picked });
   }
 
+  async function pickNativeRunner(): Promise<void> {
+    if (!form) return;
+    const picked = await api.dialog.pickFile({ title: '选择 hao_runner 可执行文件' });
+    if (picked) setForm({ ...form, nativeRunnerPath: picked });
+  }
+
+  async function pickCppEngineDir(): Promise<void> {
+    if (!form) return;
+    const picked = await api.dialog.pickDirectory({ title: '选择 HaoEngineCpp 源码目录', defaultPath: form.cppEngineDir });
+    if (picked) setForm({ ...form, cppEngineDir: picked });
+  }
+
   return (
     <div className="h-full overflow-auto px-8 pb-10 pt-14">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -107,6 +119,10 @@ export function SettingsPage({
               <div className="space-y-1.5 pt-1">
                 <Check ok={framework.nodeModules} label="构建依赖 esbuild / vite" />
                 <Check ok={framework.puerts.core && framework.puerts.v8} label={`共享 Puerts（${framework.puerts.sizeMb} MB）`} />
+                <Check
+                  ok={Boolean(framework.nativeRunner?.exists)}
+                  label={`Native 运行器 (hao_runner)`}
+                />
                 {framework.templates.map((template) => (
                   <Check
                     key={template.variant}
@@ -148,6 +164,36 @@ export function SettingsPage({
                     onChange={(event) => setForm({ ...form, defaultExportRoot: event.target.value })}
                   />
                   <Button variant="ghost" icon={<FolderSearch size={13} />} onClick={() => void pickExportRoot()}>
+                    选择
+                  </Button>
+                </div>
+              </Field>
+              <Field
+                label="Native 运行器路径（可选）"
+                hint="留空自动探测内置或同级 HaoEngineCpp/build/hao_runner"
+              >
+                <div className="flex gap-2">
+                  <Input
+                    value={form.nativeRunnerPath}
+                    placeholder={framework?.nativeRunner?.path || '自动探测 hao_runner'}
+                    onChange={(event) => setForm({ ...form, nativeRunnerPath: event.target.value })}
+                  />
+                  <Button variant="ghost" icon={<FolderSearch size={13} />} onClick={() => void pickNativeRunner()}>
+                    选择
+                  </Button>
+                </div>
+              </Field>
+              <Field
+                label="HaoEngineCpp 源码目录（可选）"
+                hint="导出 iOS Xcode 工程时使用；留空自动向上探测同级 HaoEngineCpp 目录"
+              >
+                <div className="flex gap-2">
+                  <Input
+                    value={form.cppEngineDir}
+                    placeholder="自动探测 HaoEngineCpp"
+                    onChange={(event) => setForm({ ...form, cppEngineDir: event.target.value })}
+                  />
+                  <Button variant="ghost" icon={<FolderSearch size={13} />} onClick={() => void pickCppEngineDir()}>
                     选择
                   </Button>
                 </div>

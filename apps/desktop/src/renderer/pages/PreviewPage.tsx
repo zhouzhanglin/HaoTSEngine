@@ -1,6 +1,6 @@
-import { ExternalLink, Play, RefreshCw, Square } from 'lucide-react';
+import { ExternalLink, MonitorPlay, Play, RefreshCw, Square } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PreviewInfo } from '../../shared/types';
+import type { NativeRunInfo, PreviewInfo } from '../../shared/types';
 import { Badge, Button, Card, SectionTitle, Segmented, Spinner } from '../components/ui';
 import { api, errorMessage } from '../lib/ipc';
 
@@ -27,6 +27,8 @@ const DEVICES: DevicePreset[] = [
 
 export function PreviewPage({ projectId }: { projectId: string }): JSX.Element {
   const [info, setInfo] = useState<PreviewInfo | null>(null);
+  const [nativeInfo, setNativeInfo] = useState<NativeRunInfo | null>(null);
+  const [nativeLoading, setNativeLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -37,8 +39,9 @@ export function PreviewPage({ projectId }: { projectId: string }): JSX.Element {
 
   const refresh = useCallback(async () => {
     try {
-      const state = await api.preview.state();
+      const [state, nativeState] = await Promise.all([api.preview.state(), api.preview.nativeState()]);
       setInfo(state && state.projectId === projectId ? state : null);
+      setNativeInfo(nativeState && nativeState.projectId === projectId ? nativeState : null);
     } catch (stateError) {
       setError(errorMessage(stateError));
     } finally {
@@ -92,6 +95,24 @@ export function PreviewPage({ projectId }: { projectId: string }): JSX.Element {
   async function stop(): Promise<void> {
     await api.preview.stop();
     setInfo(null);
+  }
+
+  async function startNative(): Promise<void> {
+    setNativeLoading(true);
+    setError('');
+    try {
+      const opts = isAuto ? undefined : { width: baseWidth, height: baseHeight };
+      setNativeInfo(await api.preview.startNative(projectId, opts));
+    } catch (nativeError) {
+      setError(errorMessage(nativeError));
+    } finally {
+      setNativeLoading(false);
+    }
+  }
+
+  async function stopNative(): Promise<void> {
+    await api.preview.stopNative();
+    setNativeInfo(null);
   }
 
   const device = DEVICES.find((item) => item.id === deviceId) ?? DEVICES[0];
@@ -165,6 +186,20 @@ export function PreviewPage({ projectId }: { projectId: string }): JSX.Element {
               启动预览
             </Button>
           )}
+          {nativeInfo ? (
+            <Button variant="danger" icon={<Square size={12} />} onClick={() => void stopNative()}>
+              停止原生
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              icon={<MonitorPlay size={13} />}
+              loading={nativeLoading}
+              onClick={() => void startNative()}
+            >
+              原生窗口运行
+            </Button>
+          )}
         </div>
       </div>
 
@@ -230,9 +265,10 @@ export function PreviewPage({ projectId }: { projectId: string }): JSX.Element {
         <div className="w-[280px] shrink-0 space-y-3">
           <Card className="space-y-2.5">
             <SectionTitle title="进程状态" />
-            <Row label="状态" value={info ? '运行中' : '未启动'} ok={Boolean(info)} />
+            <Row label="Web 预览" value={info ? '运行中' : '未启动'} ok={Boolean(info)} />
             <Row label="端口" value={info ? String(info.port) : '—'} />
             <Row label="PID" value={info?.pid ? String(info.pid) : '—'} />
+            <Row label="Native 窗口" value={nativeInfo ? `运行中 (${nativeInfo.pid ?? '—'})` : '未启动'} ok={Boolean(nativeInfo)} />
             <Row label="地址" value={info?.url ?? '—'} mono />
           </Card>
 
@@ -249,14 +285,14 @@ export function PreviewPage({ projectId }: { projectId: string }): JSX.Element {
           </Card>
 
           <Card className="space-y-2">
-            <SectionTitle title="开发服务器输出" subtitle="最近 40 行" />
+            <SectionTitle title={nativeInfo && !info ? '原生引擎输出' : '开发服务器输出'} subtitle="最近 40 行" />
             <div className="mono h-[180px] overflow-auto rounded-lg border border-white/[0.05] bg-ink-950/60 p-2 text-[10.5px] leading-relaxed text-[#9AA7B4]">
-              {(info?.logs ?? []).slice(-40).map((line, index) => (
+              {((nativeInfo && !info ? nativeInfo.logs : info?.logs) ?? []).slice(-40).map((line, index) => (
                 <div key={`${index}-${line.slice(0, 12)}`} className="whitespace-pre-wrap break-all">
                   {line}
                 </div>
               ))}
-              {!info ? <div className="py-6 text-center text-[#39434F]">启动后显示</div> : null}
+              {!info && !nativeInfo ? <div className="py-6 text-center text-[#39434F]">启动后显示</div> : null}
             </div>
           </Card>
         </div>

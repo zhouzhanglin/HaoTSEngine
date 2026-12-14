@@ -1,6 +1,6 @@
 /** 主进程 / preload / 渲染进程共用的数据契约。 */
 
-export type ExportType = 'web' | 'weixin' | 'unity';
+export type ExportType = 'web' | 'weixin' | 'unity' | 'native' | 'ios';
 export type UnityVariant = 'unity2022' | 'unity6';
 export type DigestMode = 'fast' | 'sha1';
 export type LogStream = 'stdout' | 'stderr' | 'system';
@@ -16,7 +16,7 @@ export interface ExportRecord {
   createdAt: string;
   lastAssetSyncAt?: string;
   assetDigest?: string;
-  meta?: { base?: string; cdn?: string; appid?: string; bytes?: string };
+  meta?: { base?: string; cdn?: string; appid?: string; bytes?: string; bundleId?: string; deploymentTarget?: string };
 }
 
 export interface ProjectRecord {
@@ -57,11 +57,16 @@ export interface FrameworkInfo {
   puerts: { core: boolean; v8: boolean; sizeMb: number };
   nodeModules: boolean;
   projectTemplate: boolean;
+  nativeRunner: { exists: boolean; path?: string };
 }
 
 export interface AppSettings {
   projectsRoot: string;
   defaultExportRoot: string;
+  /** 自定义 HaoEngineCpp hao_runner 路径；留空自动探测内置或同级目录 */
+  nativeRunnerPath: string;
+  /** 自定义 HaoEngineCpp 源码目录（导出 iOS Xcode 工程用）；留空自动向上探测 */
+  cppEngineDir: string;
   digestMode: DigestMode;
   concurrency: number;
   logLimit: number;
@@ -109,6 +114,9 @@ export interface CreateExportReq {
   appid?: string;
   /** Unity 导出时是否写入 JS 包 */
   withBundle?: boolean;
+  /** iOS 导出配置 */
+  bundleId?: string;
+  deploymentTarget?: string;
 }
 
 export interface SyncAssetsReq {
@@ -127,6 +135,15 @@ export interface PreviewInfo {
   projectId: string;
   pid?: number;
   /** 最近的 dev server 输出（最多 400 行） */
+  logs?: string[];
+}
+
+export interface NativeRunInfo {
+  projectId: string;
+  exportId?: string;
+  bundleDir: string;
+  runnerPath: string;
+  pid?: number;
   logs?: string[];
 }
 
@@ -167,11 +184,16 @@ export interface HaotsApi {
     sync(projectId: string, req?: SyncAssetsReq): Promise<ExportRunResult[]>;
     remove(projectId: string, exportId: string): Promise<void>;
     reveal(projectId: string, exportId: string): Promise<void>;
+    runNative(projectId: string, exportId: string): Promise<NativeRunInfo>;
+    openIosXcode(projectId: string, exportId: string): Promise<void>;
   };
   preview: {
     start(projectId: string): Promise<PreviewInfo>;
     stop(): Promise<void>;
     state(): Promise<PreviewInfo | null>;
+    startNative(projectId: string, options?: { width?: number; height?: number }): Promise<NativeRunInfo>;
+    stopNative(): Promise<void>;
+    nativeState(): Promise<NativeRunInfo | null>;
   };
   workspace: {
     export(projectId: string, targetDir: string): Promise<TaskResult>;

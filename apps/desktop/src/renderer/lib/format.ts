@@ -34,12 +34,16 @@ export const TYPE_LABEL: Record<string, string> = {
   web: 'Web',
   weixin: '微信',
   unity: 'Unity',
+  native: 'Native',
+  ios: 'iOS',
 };
 
 export const TYPE_TONE: Record<string, string> = {
   web: 'text-accent-cyan border-accent-cyan/30 bg-accent-cyan/10',
   weixin: 'text-ok border-ok/30 bg-ok/10',
   unity: 'text-accent-violet border-accent-violet/30 bg-accent-violet/10',
+  native: 'text-warn border-warn/30 bg-warn/10',
+  ios: 'text-[#60A5FA] border-[#60A5FA]/30 bg-[#60A5FA]/10',
 };
 
 export const VARIANT_LABEL: Record<string, string> = {

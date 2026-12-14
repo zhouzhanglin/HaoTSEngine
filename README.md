@@ -1,8 +1,8 @@
 # HaoTSGame
 
-一份 TypeScript 游戏代码，同时在 **Three.js（浏览器）** 和 **Unity（原生端，Puerts）** 上运行。
+一份 TypeScript 游戏代码，同时在 **Three.js（浏览器 / 微信小游戏）**、**Unity（Puerts）** 和 **HaoEngineCpp（C++ / SDL2 原生端）** 上运行。
 
-核心思想：游戏代码永远不直接调用引擎 API，只依赖 `@haots/core` 提供的抽象接口；Three.js 与 Unity 各自实现同一套接口，于是「在 Three.js 里做的游戏」可以零修改跑进 Unity。
+核心思想：游戏代码永远不直接调用引擎 API，只依赖 `@haots/core` 提供的抽象接口；各后端各自实现同一套接口，于是「在 Three.js 里做的游戏」可以零修改跑进 Unity 与 C++ 原生引擎。
 
 > **文档归属**：本文是**框架仓库文档**，不是某个 HaoTS Studio 项目的 README。
 > Studio 创建项目后，本文会被复制为 `docs/FRAMEWORK.md`；项目根 `README.md` 来自 `tools/project-template/README.md`。
@@ -12,8 +12,10 @@
 游戏代码 (games/<your-game>/src)            ← 唯一要写的部分，只 import @haots/core
         │
         ├── @haots/backend-three  →  Three.js 渲染 / DOM UI / WebAudio
+        ├── @haots/backend-weixin →  微信小游戏 wx 平台壳（复用 backend-three）
+        ├── @haots/backend-native →  HaoEngineCpp（SDL2 + OpenGL 3.3/ES 3.0 + QuickJS + Jolt Physics + FreeType2）
         └── @haots/backend-unity  →  Puerts V8（iOS jitless） → C# 桥接 → GameObject / UI Toolkit
-                                     └── 物理：Web 端 Rapier WASM / Unity 端自带 PhysX
+                                     └── 物理：Web/微信 Rapier WASM / Native Jolt / Unity 自带 PhysX
 ```
 
 ## 目录结构
@@ -24,6 +26,7 @@ packages/
   physics-rapier/   Rapier WASM 物理实现（浏览器端用；Unity 端用自带 PhysX）
   backend-three/    Three.js 后端（渲染、输入、资产、音频、DOM UI、UGUI 渲染、2D 骨骼）
   backend-weixin/   微信小游戏后端（wx 平台壳：画布 / 触摸 / 软键盘 / 音频 / 存储 / 懒加载物理）
+  backend-native/   HaoEngineCpp 原生后端（直连 C++ globalThis.THREE / Jolt Physics / SDL2 / miniaudio，剥离 JS three 与 rapier.wasm）
   backend-unity/    Unity 后端的 TS 侧（经桥接调用 C#）
 weixin/             微信小游戏模板 / 示例构建目录（`npm run build:weixin -- <游戏名>` 生成；Studio 导出目录自定义）
 unity6-bridge/      Unity 6 模板工程（6000.6.7f1 + URP 17 + Puerts 3.0.3 V8 后端，iOS jitless）
@@ -32,6 +35,7 @@ unity2022-bridge/   Unity 2022 模板工程（2022.3.62f3 + URP 14，C#/shader �
   Assets/HaoTS/     桥接 C# / shader / UI Toolkit / Resources（素材与 JS 包）
 games/<your-game>/  用本框架写的游戏（只依赖 @haots/core）
 tools/
+  build-native.mjs      打包 HaoEngineCpp 原生单文件 JS（game.js + assets/ + remote/）
   build-unity.mjs       打包 Unity 单文件 JS（默认同时输出到两个工程）
   sync-unity-src.mjs    把 unity6-bridge 的 Assets/HaoTS 同步到其它模板工程
   verify-unity.mjs      Unity 产物冒烟测试（Mock 桥接，无需 Unity 编辑器）

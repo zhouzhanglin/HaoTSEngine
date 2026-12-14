@@ -3,5 +3,6 @@ out/
 release/
 resources/framework/
 resources/platform-deps/
+resources/native-runners/
 *.log
 .DS_Store

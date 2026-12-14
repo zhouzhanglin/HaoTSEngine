@@ -92,7 +92,27 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
       if (req.cdn) args.push('--cdn', req.cdn);
       if (req.appid) args.push('--appid', req.appid);
       await runTask(framework, `导出微信：${name}`, 'build-weixin.mjs', args);
-    } else {
+    } else if (req.type === 'native') {
+      await runTask(framework, '生成项目资源', 'asset-pipeline/pipeline.mjs', pipelineArgs(project, { webPublic }));
+      const args = ['--game-dir', project.gameDir, '--out', outDir, '--framework', framework];
+      await runTask(framework, `导出 Native：${name}`, 'build-native.mjs', args);
+    } else if (req.type === 'ios') {
+      await runTask(framework, '生成项目资源', 'asset-pipeline/pipeline.mjs', pipelineArgs(project, { webPublic }));
+      const args = [
+        '--game-dir',
+        project.gameDir,
+        '--out',
+        outDir,
+        '--framework',
+        framework,
+        '--name',
+        name,
+      ];
+      if (req.bundleId) args.push('--bundle-id', req.bundleId);
+      if (req.deploymentTarget) args.push('--deployment-target', req.deploymentTarget);
+      if (settings.cppEngineDir) args.push('--cpp-engine', settings.cppEngineDir);
+      await runTask(framework, `导出 iOS Xcode 工程：${name}`, 'export-ios-project.mjs', args);
+    } else if (req.type === 'unity') {
       // 与框架 build:unity 一致：场景名 = 游戏目录名，bundle 名 = haots-<游戏目录名>.js
       const gameDirName = path.basename(project.gameDir);
       const safeGameName = /^[A-Za-z0-9_-]+$/.test(gameDirName) ? gameDirName : projectId;
@@ -130,6 +150,8 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
         `haots-${safeGameName}.js`,
         '--no-scene',
       ]);
+    } else {
+      throw new Error(`不支持的导出类型：${String(req.type)}`);
     }
   } catch (error) {
     // 只回滚本次新建的目录；覆盖已有目录时保留现场便于排查
@@ -148,7 +170,13 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
     createdAt: now,
     lastAssetSyncAt: now,
     assetDigest: digest,
-    meta: { base: req.base, cdn: req.cdn, appid: req.appid },
+    meta: {
+      base: req.base,
+      cdn: req.cdn,
+      appid: req.appid,
+      bundleId: req.bundleId,
+      deploymentTarget: req.deploymentTarget,
+    },
   };
   await addExport(projectId, record);
   await touchAssets(projectId, digest, settings.digestMode);
@@ -190,7 +218,9 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
     const unityTargets = pending
       .filter((item) => item.type === 'unity')
       .map((item) => path.join(exportDirOf(project, item), 'Assets/HaoTS/Resources'));
-    const needsWebPublic = pending.some((item) => item.type === 'web' || item.type === 'weixin');
+    const needsWebPublic = pending.some(
+      (item) => item.type === 'web' || item.type === 'weixin' || item.type === 'native' || item.type === 'ios',
+    );
 
     await runTask(
       framework,
@@ -225,8 +255,30 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
           framework,
           '--assets-only',
         ]);
-      } else {
+      } else if (item.type === 'native') {
+        await runTask(framework, `更新 Native 资源：${item.name}`, 'build-native.mjs', [
+          '--game-dir',
+          project.gameDir,
+          '--out',
+          dir,
+          '--framework',
+          framework,
+          '--assets-only',
+        ]);
+      } else if (item.type === 'ios') {
+        await runTask(framework, `更新 iOS 资源：${item.name}`, 'export-ios-project.mjs', [
+          '--game-dir',
+          project.gameDir,
+          '--out',
+          dir,
+          '--framework',
+          framework,
+          '--assets-only',
+        ]);
+      } else if (item.type === 'unity') {
         console.log(`[export] Unity 资源已写入 ${dir}，请在 Unity 内重新导入`);
+      } else {
+        throw new Error(`不支持的导出类型：${String(item.type)}`);
       }
     }
   }
@@ -285,7 +337,13 @@ async function runCodeSync(
     if (item.meta?.cdn) args.push('--cdn', item.meta.cdn);
     if (item.meta?.appid) args.push('--appid', item.meta.appid);
     await runTask(framework, `更新微信代码：${item.name}`, 'build-weixin.mjs', args);
-  } else {
+  } else if (item.type === 'native') {
+    const args = ['--game-dir', project.gameDir, '--out', dir, '--framework', framework, '--code-only'];
+    await runTask(framework, `更新 Native 代码：${item.name}`, 'build-native.mjs', args);
+  } else if (item.type === 'ios') {
+    const args = ['--game-dir', project.gameDir, '--out', dir, '--framework', framework, '--code-only'];
+    await runTask(framework, `更新 iOS 代码：${item.name}`, 'export-ios-project.mjs', args);
+  } else if (item.type === 'unity') {
     // 与完整导出同一套命名：bundle = haots-<游戏目录名>.js
     const gameDirName = path.basename(project.gameDir);
     const safeGameName = /^[A-Za-z0-9_-]+$/.test(gameDirName) ? gameDirName : projectId;
@@ -300,7 +358,27 @@ async function runCodeSync(
       `haots-${safeGameName}.js`,
       '--no-scene',
     ]);
+  } else {
+    throw new Error(`不支持的导出类型：${String(item.type)}`);
   }
+}
+
+/** 为「本地预览 → 原生窗口运行」快速构建临时 Native 包（不污染 project.json 导出记录） */
+export async function buildQuickNativeBundle(projectId: string): Promise<string> {
+  const framework = requireFrameworkRoot();
+  const project = await projectPaths(projectId);
+  const webPublic = path.join(project.gameDir, 'public');
+  const outDir = path.join(project.exportsDir, '.native-preview');
+  await runTask(framework, '同步原生预览资源', 'asset-pipeline/pipeline.mjs', pipelineArgs(project, { webPublic }));
+  await runTask(framework, '构建原生预览包', 'build-native.mjs', [
+    '--game-dir',
+    project.gameDir,
+    '--out',
+    outDir,
+    '--framework',
+    framework,
+  ]);
+  return outDir;
 }
 
 /** 导出完整工作区（框架 + 当前项目），便于备份 / 交接 */

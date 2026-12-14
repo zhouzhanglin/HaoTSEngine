@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { AppSettings, CreateExportReq, CreateProjectReq, SyncAssetsReq } from '../shared/types';
 import { frameworkRoot } from './paths';
@@ -6,11 +7,13 @@ import { loadSettings, saveSettings } from './settings';
 import { startAssetEditor, stopAssetEditor } from './services/asset-editor';
 import { digestDirectory } from './services/digest';
 import {
+  buildQuickNativeBundle,
   createExport,
   exportWorkspace,
   syncAssets,
 } from './services/exporter';
 import { getFrameworkInfo } from './services/framework';
+import { nativeRunnerState, startNativeRunner, stopNativeRunner } from './services/native-runner';
 import { previewState, startPreview, stopPreview } from './services/preview';
 import {
   createProject,
@@ -52,7 +55,9 @@ async function pipelineTargets(projectId: string, exportIds?: string[]) {
   const exports = record.exports.filter((item) => !exportIds?.length || exportIds.includes(item.id));
   return {
     project,
-    webPublic: exports.some((item) => item.type === 'web' || item.type === 'weixin')
+    webPublic: exports.some(
+      (item) => item.type === 'web' || item.type === 'weixin' || item.type === 'native' || item.type === 'ios',
+    )
       ? path.join(project.gameDir, 'public')
       : undefined,
     unityRes: exports
@@ -145,6 +150,31 @@ export function registerIpcHandlers(getWindow: WindowGetter): void {
     const dir = exportDirOf(project, target);
     shell.showItemInFolder(dir);
   });
+  ipcMain.handle('exports:runNative', async (_event, id: unknown, exportId: unknown) => {
+    const projectId = assertProjectId(id);
+    const targetId = assertString(exportId, 'exportId');
+    const project = await projectPaths(projectId);
+    const record = await readProject(projectId);
+    const target = record.exports.find((item) => item.id === targetId);
+    if (!target) throw new Error('导出记录不存在');
+    if (target.type !== 'native') throw new Error('仅 Native 导出支持原生运行');
+    const dir = exportDirOf(project, target);
+    return startNativeRunner({ projectId, exportId: target.id, bundleDir: dir });
+  });
+  ipcMain.handle('exports:openIosXcode', async (_event, id: unknown, exportId: unknown) => {
+    const projectId = assertProjectId(id);
+    const targetId = assertString(exportId, 'exportId');
+    const project = await projectPaths(projectId);
+    const record = await readProject(projectId);
+    const target = record.exports.find((item) => item.id === targetId);
+    if (!target || target.type !== 'ios') throw new Error('iOS 导出记录不存在');
+    const dir = exportDirOf(project, target);
+    const primary = path.join(dir, 'HaoGame.xcodeproj');
+    const legacy = path.join(dir, 'xcode/HaoEngineCpp.xcodeproj');
+    const xcodeproj = existsSync(primary) ? primary : legacy;
+    const err = await shell.openPath(xcodeproj);
+    if (err) throw new Error(`打开 Xcode 工程失败：${err}`);
+  });
 
   // ---------------------------------------------------------------- 预览
   ipcMain.handle('preview:start', async (_event, id: unknown) => {
@@ -154,6 +184,21 @@ export function registerIpcHandlers(getWindow: WindowGetter): void {
   });
   ipcMain.handle('preview:stop', () => stopPreview());
   ipcMain.handle('preview:state', () => previewState());
+  ipcMain.handle(
+    'preview:startNative',
+    async (_event, id: unknown, options?: { width?: number; height?: number }) => {
+      const projectId = assertProjectId(id);
+      const bundleDir = await buildQuickNativeBundle(projectId);
+      return startNativeRunner({
+        projectId,
+        bundleDir,
+        width: options?.width,
+        height: options?.height,
+      });
+    },
+  );
+  ipcMain.handle('preview:stopNative', () => stopNativeRunner());
+  ipcMain.handle('preview:nativeState', () => nativeRunnerState());
 
   // ---------------------------------------------------------------- 工作区
   ipcMain.handle('workspace:export', (_event, id: unknown, targetDir: unknown) =>

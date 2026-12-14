@@ -1,7 +1,7 @@
 # HaoTS Studio（桌面客户端）
 
-内置框架的 Electron 客户端：创建项目、编辑资源、导出 Web / 微信小游戏 / Unity 完整工程、
-一键同步代码与资源、本地预览。**安装后不需要用户自己装 Node / npm**。
+内置框架的 Electron 客户端：创建项目、编辑资源、导出 Web / 微信小游戏 / Unity 完整工程 / Native (C++) 包、
+一键同步代码与资源、本地浏览器预览与原生窗口运行。**安装后不需要用户自己装 Node / npm**。
 
 ## 开发
 
@@ -65,6 +65,7 @@ npm run client:dev
     web/<工程名>/
     weixin/<工程名>/
     unity/<工程名>/      # 完整 Unity 工程（含 Packages/core + Packages/v8）
+    native/<工程名>/     # HaoEngineCpp 原生包（game.js + assets/ + remote/）
   project.json          # 项目元数据 + 导出记录（相对路径）
 ```
 
@@ -96,6 +97,8 @@ npm run client:dev
 | Web | `tools/build-web.mjs --game-dir … --out …` | `index.html` + `game_<hash>.js` + 全 hash 的 `assets/` |
 | 微信 | `tools/build-weixin.mjs --game-dir … --out …` | `game.js` / `game.json` / `physics/` / `assets/` / `libs/` |
 | Unity | `tools/export-unity-project.mjs` + `pipeline.mjs` + `build-unity.mjs` | 完整工程副本 + 默认场景 `Assets/HaoTS/Scenes/<游戏目录名>.unity`（`HaoTSDriver` 的 bundle 已指向 `haots-<游戏目录名>.js`，并已加入 Build Settings、带 PanelSettings 1080×1920 + Expand）+ `Assets/HaoTS/Resources/haots/*.bytes` |
+| Native (C++) | `tools/build-native.mjs --game-dir … --out …` | `game.js`（已剥离 `three.js` 与 `rapier.wasm`）+ `assets/` + `remote/`，可直接点击「运行」拉起 `HaoEngineCpp` 原生窗口，或拷入 Android / iOS 工程 |
+| iOS (Xcode) | `tools/export-ios-project.mjs --game-dir … --out …` | `<out>/bundle/` + `<out>/xcode/HaoEngineCpp.xcodeproj`（SDL2 + GLES 3.0 + QuickJS 无 JIT + Jolt，打开 Xcode 选 Team 即可真机运行） |
 
 「同步」（顶部按钮 / 每条记录的按钮）的语义：**资源增量 + 代码重打**。
 
@@ -105,8 +108,24 @@ npm run client:dev
 - **微信**：资源替换 `assets/` + `remote/`；代码重打 `game.js`；`config.json` / `project.config.json` 不动。
 - **Unity**：资源写 `Assets/HaoTS/Resources/haots/`；代码重跑 `build-unity.mjs` 写 bundle；
   不复制工程（省掉约 260MB 的 Puerts 复制），回 Unity 后触发一次刷新。
+- **Native (C++)**：资源同步 `assets/` + `remote/`（含中文字体）；代码重打 `game.js`，导出页和预览页均可一键拉起 `hao_runner` 原生窗口运行。
 
 脚本层对应 `--assets-only`（只资源）与 `--code-only`（只代码），客户端「同步」两者都跑。
+
+### Native 原生运行器（`hao_runner`）按平台分发
+
+`HaoEngineCpp` 编译出的 `hao_runner`（静态链接 SDL2 / QuickJS-NG / Jolt Physics / FreeType2，0 第三方动态库依赖）按 `${os}-${arch}` 隔离打包：
+
+```text
+apps/desktop/resources/native-runners/
+  mac-arm64/hao_runner      # Apple Silicon Mac（M1–M4）
+  mac-x64/hao_runner        # Intel Mac
+  win-x64/hao_runner.exe    # Windows x64（按需放入）
+  linux-x64/hao_runner      # Linux x64（按需放入）
+```
+
+- 执行 `prepare-platform-deps.mjs` 时会自动把对应平台的 `hao_runner` 复制到 `resources/platform-deps/${os}-${arch}/native-runner/`，由 `electron-builder.yml` 映射到安装包内的 `framework/native-runner/`，避免跨平台混打。
+- 开发时也可在「设置 → Native 运行器路径」中手动指定本地编译好的 `hao_runner` 路径；留空时自动探测内置或同级 `HaoEngineCpp/build/hao_runner`。
 
 ## 打包安装包
 

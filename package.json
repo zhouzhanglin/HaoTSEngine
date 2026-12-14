@@ -21,6 +21,7 @@
     "verify:unity": "node tools/verify-unity.mjs",
     "build:web": "node tools/build-web.mjs",
     "build:weixin": "node tools/build-weixin.mjs",
+    "build:native": "node tools/build-native.mjs",
     "verify:weixin": "node tools/verify-weixin.mjs",
     "models:install": "node tools/unity-batch.mjs --project unity2022-bridge --method HaoTS.Editor.HaoTSGltfSetup.AddBatch --skip-if-unavailable && node tools/unity-batch.mjs --project unity6-bridge --method HaoTS.Editor.HaoTSGltfSetup.AddBatch --skip-if-unavailable",
     "models:install:2022": "node tools/unity-batch.mjs --project unity2022-bridge --method HaoTS.Editor.HaoTSGltfSetup.AddBatch",

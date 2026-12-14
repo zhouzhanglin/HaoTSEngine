@@ -44,6 +44,9 @@ const valueOf = (name, fallback) => {
 const outDir = path.resolve(valueOf('--out', path.join(appDir, 'resources/framework')));
 const skipUnity = args.includes('--skip-unity');
 const skipNodeModules = args.includes('--skip-node-modules');
+const nativeRunnerArg = valueOf('--native-runner', '');
+const defaultRunnerName = process.platform === 'win32' ? 'hao_runner.exe' : 'hao_runner';
+const defaultNativeRunner = path.resolve(root, '../HaoEngineCpp/build', defaultRunnerName);
 /**
  * 默认**覆盖更新**：不清空目标目录，避免一次删除数万文件（也兼容只读/回收站受限的环境）。
  * 需要完全重建时加 `--fresh`。
@@ -128,7 +131,33 @@ async function copyUnityTemplates() {
   }
 }
 
-async function writeManifest() {
+async function copyNativeRunner() {
+  const src = nativeRunnerArg ? path.resolve(nativeRunnerArg) : defaultNativeRunner;
+  if (!existsSync(src)) return '';
+  const destDir = path.join(outDir, 'native-runner');
+  await mkdir(destDir, { recursive: true });
+  const dest = path.join(destDir, path.basename(src));
+  await copyFile(src, dest);
+  console.log(`[prepare-framework] 已内置 native runner：${dest}`);
+  return `native-runner/${path.basename(src)}`;
+}
+
+async function copyIosTemplate() {
+  const src = path.resolve(root, '../HaoEngineCpp/platforms/ios/ios-template');
+  if (
+    !existsSync(path.join(src, 'Libs/HaoEngineIOS.xcframework')) &&
+    !existsSync(path.join(src, 'Libs/libHaoEngineIOS.a'))
+  ) {
+    return '';
+  }
+  const dest = path.join(outDir, 'ios-template');
+  await rm(dest, { recursive: true, force: true });
+  await copyTree(src, dest, { concurrency: 8 });
+  console.log(`[prepare-framework] 已内置 iOS 模板：${dest}`);
+  return 'ios-template';
+}
+
+async function writeManifest(nativeRunnerRel = '') {
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
   const manifest = {
     name: 'haots-framework',
@@ -142,12 +171,15 @@ async function writeManifest() {
     ),
     puertsShared: 'puerts-shared',
     projectTemplate: 'tools/project-template',
+    nativeRunner: nativeRunnerRel || undefined,
     entrypoints: {
       pipeline: 'tools/asset-pipeline/pipeline.mjs',
       assetEditor: 'tools/asset-editor/server.mjs',
       buildWeb: 'tools/build-web.mjs',
       buildWeixin: 'tools/build-weixin.mjs',
       buildUnity: 'tools/build-unity.mjs',
+      buildNative: 'tools/build-native.mjs',
+      exportIos: 'tools/export-ios-project.mjs',
       exportUnity: 'tools/export-unity-project.mjs',
       exportWorkspace: 'tools/export-workspace.mjs',
       dev: 'tools/dev.mjs',
@@ -160,6 +192,8 @@ async function writeManifest() {
 async function verify(manifest) {
   const required = [
     'packages/core/src/index.ts',
+    'packages/backend-native/src/index.ts',
+    'tools/build-native.mjs',
     'tools/asset-editor/server.mjs',
     'tools/asset-pipeline/pipeline.mjs',
     'tools/project-template/package.json',
@@ -197,8 +231,10 @@ async function main() {
   await copyFrameworkCore();
   if (!skipNodeModules) await copyNodeModules();
   if (!skipUnity) await copyUnityTemplates();
+  const nativeRunnerRel = await copyNativeRunner();
+  await copyIosTemplate();
 
-  const manifest = await writeManifest();
+  const manifest = await writeManifest(nativeRunnerRel);
   await verify(manifest);
 
   // node_modules 里 @haots/* 是指向仓库 packages/* 的符号链接，

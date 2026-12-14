@@ -1,4 +1,4 @@
-import { FolderSearch, FolderUp, RefreshCw, Trash2, UploadCloud, Zap } from 'lucide-react';
+import { ExternalLink, FolderSearch, FolderUp, Play, RefreshCw, Trash2, UploadCloud, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ExportType, ProjectRecord, UnityVariant } from '../../shared/types';
 import { Badge, Button, Field, Input, Modal, SectionTitle, Segmented, Spinner } from '../components/ui';
@@ -9,6 +9,8 @@ const TYPES: Array<{ value: ExportType; label: string }> = [
   { value: 'web', label: 'Web' },
   { value: 'weixin', label: '微信小游戏' },
   { value: 'unity', label: 'Unity 工程' },
+  { value: 'native', label: 'Native (C++)' },
+  { value: 'ios', label: 'iOS (Xcode)' },
 ];
 
 const VARIANTS: Array<{ value: UnityVariant; label: string }> = [
@@ -20,6 +22,8 @@ interface FormState {
   web: { name: string; base: string };
   weixin: { name: string; cdn: string; appid: string };
   unity: { name: string; variant: UnityVariant };
+  native: { name: string };
+  ios: { name: string; bundleId: string; deploymentTarget: string };
 }
 
 export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
@@ -30,9 +34,12 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
     web: { name: 'web-v1', base: '' },
     weixin: { name: 'weixin-v1', cdn: '', appid: '' },
     unity: { name: 'unity6-v1', variant: 'unity6' },
+    native: { name: 'native-v1' },
+    ios: { name: 'ios-v1', bundleId: 'com.haots.game', deploymentTarget: '16.0' },
   });
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [runningId, setRunningId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null);
@@ -87,6 +94,20 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
           cdn: forms.weixin.cdn.trim() || undefined,
           appid: forms.weixin.appid.trim() || undefined,
         });
+      } else if (type === 'native') {
+        await api.exports.create(projectId, {
+          type,
+          name: forms.native.name.trim(),
+          outRoot: outRoot.trim() || undefined,
+        });
+      } else if (type === 'ios') {
+        await api.exports.create(projectId, {
+          type,
+          name: forms.ios.name.trim(),
+          outRoot: outRoot.trim() || undefined,
+          bundleId: forms.ios.bundleId.trim() || undefined,
+          deploymentTarget: forms.ios.deploymentTarget.trim() || undefined,
+        });
       } else {
         await api.exports.create(projectId, {
           type,
@@ -130,6 +151,20 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
       setError(errorMessage(syncError));
     } finally {
       setSyncing(false);
+    }
+  }
+
+  async function runNative(exportId: string, name: string): Promise<void> {
+    setRunningId(exportId);
+    setError('');
+    setMessage('');
+    try {
+      const info = await api.exports.runNative(projectId, exportId);
+      setMessage(`已启动原生窗口：${name}${info.pid ? `（PID ${info.pid}）` : ''}`);
+    } catch (runError) {
+      setError(errorMessage(runError));
+    } finally {
+      setRunningId(null);
     }
   }
 
@@ -263,6 +298,42 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
             </>
           ) : null}
 
+          {type === 'native' ? (
+            <Field label="工程名" hint="输出 game.js + assets/ + remote/，可直接交给 HaoEngineCpp 运行">
+              <Input
+                value={forms.native.name}
+                onChange={(event) => setForms({ ...forms, native: { name: event.target.value } })}
+              />
+            </Field>
+          ) : null}
+
+          {type === 'ios' ? (
+            <>
+              <Field label="工程名 / App 名称" hint="生成 Xcode 工程并自动将游戏包嵌入 .app/bundle">
+                <Input
+                  value={forms.ios.name}
+                  onChange={(event) => setForms({ ...forms, ios: { ...forms.ios, name: event.target.value } })}
+                />
+              </Field>
+              <Field label="Bundle ID" hint="例如 com.yourteam.mygame（Xcode 自动签名使用）">
+                <Input
+                  value={forms.ios.bundleId}
+                  placeholder="com.haots.game"
+                  onChange={(event) => setForms({ ...forms, ios: { ...forms.ios, bundleId: event.target.value } })}
+                />
+              </Field>
+              <Field label="iOS 最低版本" hint="默认 16.0（arm64 真机，QuickJS 无 JIT 符合 App Store 规范）">
+                <Input
+                  value={forms.ios.deploymentTarget}
+                  placeholder="16.0"
+                  onChange={(event) =>
+                    setForms({ ...forms, ios: { ...forms.ios, deploymentTarget: event.target.value } })
+                  }
+                />
+              </Field>
+            </>
+          ) : null}
+
           <Field label="输出根目录（可选）" hint="留空写到 <项目>/exports/<类型>/ 下">
             <div className="flex gap-2">
               <Input value={outRoot} placeholder="默认项目 exports 目录" onChange={(event) => setOutRoot(event.target.value)} />
@@ -286,7 +357,11 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
               ? '会复制 Unity 模板与约 260MB 的 Puerts，首次导出可能稍慢；之后改代码或资源都用「同步」。'
               : type === 'weixin'
                 ? '会重新打包主包、物理分包与资源分包，并校验 4MB / 30MB 包体上限。'
-                : '会打包 game_<hash>.js 与全 hash 资源目录，可直接静态托管或丢到 CDN。'}
+                : type === 'native'
+                  ? '打包为精简 IIFE（剥离 three.js 与 rapier.wasm）并复制资源，可一键用 HaoEngineCpp 原生窗口运行，或拷贝到 Android / iOS 工程。'
+                  : type === 'ios'
+                    ? '生成完整 iOS Xcode 工程（SDL2 + GLES 3.0 + QuickJS 无 JIT + Jolt），打开 Xcode 选 Team 即可真机运行；后续改代码点「同步」只更新 bundle。'
+                    : '会打包 game_<hash>.js 与全 hash 资源目录，可直接静态托管或丢到 CDN。'}
           </p>
         </div>
 
@@ -338,7 +413,29 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
                       {item.meta?.base ? <span>base {shortenPath(item.meta.base, 28)}</span> : null}
                       {item.meta?.cdn ? <span>cdn {shortenPath(item.meta.cdn, 28)}</span> : null}
                       {item.meta?.appid ? <span>appid {item.meta.appid}</span> : null}
+                      {item.meta?.bundleId ? <span>bundleId {item.meta.bundleId}</span> : null}
                       <div className="ml-auto flex items-center gap-1">
+                        {item.type === 'native' ? (
+                          <Button
+                            variant="ghost"
+                            className="h-7 border-ok/35 bg-ok/10 px-2 text-[11px] text-ok hover:border-ok/60 hover:bg-ok/20"
+                            icon={<Play size={11} />}
+                            loading={runningId === item.id}
+                            onClick={() => void runNative(item.id, item.name)}
+                          >
+                            运行
+                          </Button>
+                        ) : null}
+                        {item.type === 'ios' ? (
+                          <Button
+                            variant="ghost"
+                            className="h-7 border-[#60A5FA]/35 bg-[#60A5FA]/10 px-2 text-[11px] text-[#60A5FA] hover:border-[#60A5FA]/60 hover:bg-[#60A5FA]/20"
+                            icon={<ExternalLink size={11} />}
+                            onClick={() => void api.exports.openIosXcode(projectId, item.id)}
+                          >
+                            Xcode 打开
+                          </Button>
+                        ) : null}
                         <Button
                           variant="ghost"
                           className="h-7 border-accent-cyan/35 bg-accent-cyan/10 px-2 text-[11px] text-accent-cyan hover:border-accent-cyan/60 hover:bg-accent-cyan/20"

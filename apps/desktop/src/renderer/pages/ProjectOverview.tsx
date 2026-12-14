@@ -106,7 +106,7 @@ export function ProjectOverview({
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Metric label="资源条目" value={`${summary?.assetCount ?? 0}`} hint="manifest 中登记的资产" />
             <Metric label="图集页" value={`${summary?.atlasPages ?? 0}`} hint="自动打包的图集页数量" />
-            <Metric label="导出工程" value={`${record.exports.length}`} hint="Web / 微信 / Unity" />
+            <Metric label="导出工程" value={`${record.exports.length}`} hint="Web / 微信 / Unity / Native" />
             <Metric label="最近导出" value={relativeTime(summary?.lastExportAt)} hint="最后一次成功导出" />
           </div>
 
@@ -122,7 +122,7 @@ export function ProjectOverview({
               <Action
                 icon={<UploadCloud size={15} />}
                 title="导出工程"
-                description="Web、微信小游戏、Unity 2022 / Unity 6"
+                description="Web、微信小游戏、Unity、Native (C++)"
                 onClick={() => onNavigate('export')}
               />
               <Action

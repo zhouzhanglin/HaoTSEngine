@@ -4,7 +4,7 @@
 > 本文是**当前项目文档**；框架通用文档见 `docs/FRAMEWORK.md`。不要在这里维护框架 API / 双端差异。
 
 由 **HaoTS Studio** 创建的项目：一份 TypeScript 游戏代码，同时运行在
-**Web（Three.js）**、**Unity（Puerts）** 与 **微信小游戏** 三端。
+**Web（Three.js）**、**微信小游戏**、**Unity（Puerts）** 与 **Native（HaoEngineCpp / SDL2）** 四端。
 
 本项目是一份**完整可运行的轻量工作区**：带框架源码（`packages/`）、工具链（`tools/`）、
 完整框架文档（`docs/FRAMEWORK.md`）、独立资源（`assets/`）与游戏代码（`games/__SLUG__/`）。
@@ -17,8 +17,8 @@ Unity 工程与 node_modules 由客户端按需生成/共享。
 ## 目录
 
 ```
-packages/                 框架源码（core / backend-three / backend-unity / backend-weixin / physics-rapier）
-tools/                    构建与资源工具（asset-pipeline / asset-editor / build-web / build-weixin / build-unity / dev）
+packages/                 框架源码（core / backend-three / backend-unity / backend-weixin / backend-native / physics-rapier）
+tools/                    构建与资源工具（asset-pipeline / asset-editor / build-web / build-weixin / build-unity / build-native / dev）
 docs/FRAMEWORK.md         框架完整文档（随客户端内置框架更新）
 games/__SLUG__/           游戏代码
   src/game.ts             玩法逻辑，三端共用（主要工作区）
@@ -32,7 +32,7 @@ games/__SLUG__/           游戏代码
 assets/                   本项目独立资源
   manifest.json           资源清单（path / source / notes / atlas / remote）
   fonts/                  UI 字体（NotoSansSC Regular/Bold，OFL）
-exports/                  导出的 Web / 微信 / Unity 工程
+exports/                  导出的 Web / 微信 / Unity / Native 工程
 project.json              项目元数据与导出记录（相对路径）
 AGENTS.md                 给 AI / 协作者的硬性规则
 ```
@@ -65,8 +65,8 @@ npm test
    同一块界面不要混写两套。
 6. **坐标约定：前方为 `-Z`**（three / OpenGL 约定）；Unity 端由桥接层自动补偿 180° 偏航。
 7. **`packages/` 与 `tools/` 是框架只读副本**：不要在里面改；升级由客户端负责。
-8. **物理两端实现不同**：Web 用 Rapier、Unity 用自带 PhysX，接口一致但数值不同；
-   用 `engine.physics.kind` 区分，不要假设两端逐帧一致。
+8. **物理各端实现不同**：Web / 微信用 Rapier、Native 用 Jolt Physics、Unity 用自带 PhysX，接口一致但数值不同；
+   用 `engine.physics.kind` 区分（`'rapier' | 'native-physics' | 'unity-physx'`），不要假设各端逐帧一致。
 9. **新增视觉样式必须使用独立 shader**：不要修改框架自带的 `HaoTS/Standard` / `HaoTS/Unlit`，
    也不要往里面加游戏专属分支。新样式必须同时实现 Three / 微信与 Unity 两版，并保持同一风格名；
    Unity `.shader` 放在 `games/__SLUG__/unity/Shaders/`，导出后复制到 Unity 工程。

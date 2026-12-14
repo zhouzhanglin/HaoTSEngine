@@ -1,0 +1,19 @@
+{
+  "name": "@haots/backend-native",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "HaoTSGame 的原生 SDL2/C++ 后端（桌面 / Android / iOS，对接 HaoEngineCpp）",
+  "exports": {
+    ".": "./src/index.ts",
+    "./platform": "./src/platform.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@haots/core": "*",
+    "@haots/backend-three": "*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

@@ -25,7 +25,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copyTree, makeProgressPrinter } from '../../../tools/lib/copy-tree.mjs';
@@ -218,13 +218,51 @@ async function copyNativePackage(name, version, target, destination) {
   await copyTree(source, destination, { concurrency: 8 });
 }
 
-async function writeTargetManifest(targetRoot, target) {
+async function copyTargetNativeRunner(targetRoot, key, target) {
+  const exe = target.platform === 'win32' ? 'hao_runner.exe' : 'hao_runner';
+  const destDir = path.join(targetRoot, 'native-runner');
+  await mkdir(destDir, { recursive: true });
+
+  const hostKey = hostTargetKey();
+  const candidates = [
+    path.join(appDir, 'resources/native-runners', key, exe),
+    path.resolve(root, '../HaoEngineCpp', `build-${key}`, exe),
+    path.resolve(root, '../HaoEngineCpp', `build-${key}`, 'Release', exe),
+  ];
+  if (key === hostKey) {
+    candidates.push(
+      path.resolve(root, '../HaoEngineCpp/build', exe),
+      path.resolve(root, '../HaoEngineCpp/build/Release', exe),
+      path.join(appDir, 'resources/framework/native-runner', exe),
+    );
+  }
+
+  const found = candidates.find((p) => existsSync(p));
+  if (!found) {
+    console.warn(
+      `[platform-deps] 提示：未找到 ${key} 的 ${exe}（可放入 apps/desktop/resources/native-runners/${key}/${exe} 后重新打包）`,
+    );
+    return '';
+  }
+
+  const dest = path.join(destDir, exe);
+  await copyFile(found, dest);
+  if (target.platform !== 'win32') {
+    await chmod(dest, 0o755).catch(() => {});
+  }
+  console.log(`[platform-deps] 已内置 ${key} native-runner：${found}`);
+  return `native-runner/${exe}`;
+}
+
+async function writeTargetManifest(targetRoot, target, nativeRunnerRel = '') {
   const baseFile = path.join(appDir, 'resources/framework/framework.json');
   const manifest = existsSync(baseFile)
     ? JSON.parse(await readFile(baseFile, 'utf8'))
     : { name: 'haots-framework', version: '0.0.0' };
   manifest.platform = target.platform;
   manifest.arch = target.arch;
+  if (nativeRunnerRel) manifest.nativeRunner = nativeRunnerRel;
+  else delete manifest.nativeRunner;
   await writeFile(path.join(targetRoot, 'framework.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }
 
@@ -283,7 +321,8 @@ async function prepareTarget(key, target) {
     await copyNativePackage(pkg.name, pkg.version, target, destination);
   }
 
-  await writeTargetManifest(targetRoot, target);
+  const nativeRunnerRel = await copyTargetNativeRunner(targetRoot, key, target);
+  await writeTargetManifest(targetRoot, target, nativeRunnerRel);
   console.log(`[platform-deps] ${key} 完成：${path.relative(root, targetRoot)}`);
 }
 

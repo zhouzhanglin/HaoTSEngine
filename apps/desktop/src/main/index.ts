@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from 'electron';
 import { registerIpcHandlers } from './ipc';
 import { stopAssetEditor } from './services/asset-editor';
+import { stopNativeRunner } from './services/native-runner';
 import { stopPreview } from './services/preview';
 import { tasks } from './services/tasks';
 import { loadSettings } from './settings';
@@ -38,4 +39,5 @@ app.on('before-quit', () => {
   tasks.cancelAll();
   stopAssetEditor();
   stopPreview();
+  stopNativeRunner();
 });
