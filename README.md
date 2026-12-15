@@ -952,12 +952,16 @@ npm install          # 只装框架依赖（esbuild / typescript / vitest / esli
       { "dir": "audio/bgm", "tags": ["audio", "bgm"] }
     ]
   },
+  "persistent": {
+    "dirs": ["ui/common"]
+  },
   "assets": [
     {
       "path": "res://ui/Btn_Blue.png",
       "source": "ui/Btn_Blue.png",
       "unity": "haots/ui/Btn_Blue",
       "atlasExclude": false,
+      "persistent": false,
       "notes": {
         "description": "主菜单『开始游戏』按钮底图，常态蓝、按下变亮；不要用于弹窗按钮",
         "tags": ["ui", "button"],
@@ -975,6 +979,7 @@ npm install          # 只装框架依赖（esbuild / typescript / vitest / esli
 | `source` | `assets/` 下的相对路径，唯一真源文件 |
 | `unity` | 可选。模型等**非原始格式**用它定位 `Resources/<unity>.prefab`；省略时按 `source` 直接放 `Resources/haots/` |
 | `atlasExclude` | `true` = 这张图不参与图集打页，保持独立导出 |
+| `persistent` | `true` = 该资源**不卸载**（内存常驻），默认 `false`；调用 `engine.assets.unloadUnused()` 时跳过 |
 | `notes.description` | 这张图/音频是干什么的（**给人也给 AI 读**，写清用途和禁用场景） |
 | `notes.tags` | 检索用标签 |
 | `notes.aiHint` | 使用要点（九宫格、拉伸方式、不要改色等） |
@@ -984,15 +989,16 @@ npm install          # 只装框架依赖（esbuild / typescript / vitest / esli
 | `remote.dirs[].dir` | 设为**远程（CDN）**的目录，相对 `assets/`，**对子目录递归生效**；根目录（`""`）不允许 |
 | `remote.dirs[].tags` | 该目录（含子目录）的 tag，可多个；运行时按 tag 预加载 |
 | `remote.baseUrl` | CDN 基址；留空 = 同源 `remote/`（微信端可用 `config.json` 的 `remoteBase` 覆盖） |
+| `persistent.dirs` | 设为**不卸载（内存常驻）**的目录数组，相对 `assets/`，**对子目录递归生效**；若图集目录命中该列表，打包出的图集页自动继承为 `persistent` |
 
 产物全部由 `npm run assets` 生成，**不要手改**：
 
-| 产物 | Web | Unity |
+| 产物 | Web / 微信 / Native | Unity |
 | --- | --- | --- |
 | 九宫格切片表 | `public/assets/slices.json` | `Resources/haots/slices.bytes` |
 | 图集索引 | `public/assets/atlas.json` | `Resources/haots/atlas.bytes` |
 | 图集页 | `public/assets/atlas/*.png`（远程组除外） | `Resources/haots/atlas/*.png` |
-| 远程清单 | `public/assets/remote.json` | 暂不导出（Unity 端未支持远程） |
+| 远程与常驻清单 | `public/assets/remote.json`（含 `persistent` 数组） | `Resources/haots/persistent.json.bytes`（仅常驻清单，Unity 暂未支持远程） |
 | 远程资源 | `public/remote/**`（文件名带内容 hash） | 仍按本地导出（Unity 本次不接入） |
 
 - 已打进图集的图**不再单独输出**，渲染层按 `res://` 路径自动从图集取子图（游戏代码不用改）；
@@ -1018,6 +1024,29 @@ await engine.assets.preloadByTag?.('audio');
 ```
 
 - 失败不抛错（返回统计），正式加载时还会再试；
+
+### 资产引用计数、不卸载（`persistent`）与切场景手动卸载
+
+所有后端（Web / 微信 / Native / Unity）均支持按 `res://` 路径进行**引用计数**与**手动卸载**：
+
+1. **标记常驻**：在资源编辑器（`npm run edit:assets`）中可对任意**文件夹**或**单文件**勾选「不卸载（内存常驻）」（默认关闭）。若打包图集的文件夹勾选了「不卸载」，生成的图集页自动继承为常驻类型，切场景不会被回收。
+2. **托管加载句柄**：在场景内通过 `scope.trackAsset(handle)` 托管加载得到的资产句柄；切场景时先 `scope.dispose()`（销毁实体并归零对应资产的引用计数），再手动调用 `await engine.assets.unloadUnused()`：
+
+```ts
+const scope = engine.scene.createScope();
+const tex = scope.trackAsset(await engine.assets.loadTexture('res://level1/ground.png'));
+const bgm = scope.trackAsset(await engine.assets.loadAudio('res://level1/bgm.mp3'));
+
+// 切换场景时：
+scope.dispose();                          // 销毁本场景实体 & 释放本场景托管的资产引用
+const report = await engine.assets.unloadUnused?.();
+// report: { unloaded: string[], keptPersistent: string[], keptInUse: string[] }
+```
+
+- `engine.assets.unloadUnused()` 会卸载所有 **引用计数 ≤ 0 且非 `persistent`** 的纹理、音频、模型、原始字节以及未被任何活跃 UGUI Image 引用的静态图集页（微信端还会触发 `wx.triggerGC()`，Unity 端调用 `Resources.UnloadUnusedAssets()`）。
+- 如需在运行时动态控制常驻或查询引用计数，可使用：
+  - `engine.assets.isPersistent?.(path)` / `engine.assets.setPersistent?.(path, boolean)`
+  - `engine.assets.getRefCount?.(path)` / `engine.assets.release?.(path)`
 - 并发默认 4，避免小游戏 `wx.downloadFile` 一次打满；
 - 清单只在启动时读一次（`assets/remote.json`），查表 O(1)，不进每帧热路径；
 - **Hao2D 也支持**：`assets/hao2d/` 被设为远程时，项目目录下的 `*_ske.json` / `*_atlas.json` / 图集页 PNG

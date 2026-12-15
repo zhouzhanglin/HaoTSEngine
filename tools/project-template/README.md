@@ -30,7 +30,7 @@ games/__SLUG__/           游戏代码
   vite.config.mjs         读 HAOTS_FRAMEWORK，把 @haots/* 指回框架源码
   public/                 资源管线输出（生成物，不要手改）
 assets/                   本项目独立资源
-  manifest.json           资源清单（path / source / notes / atlas / remote）
+  manifest.json           资源清单（path / source / notes / atlas / remote / persistent）
   fonts/                  UI 字体（NotoSansSC Regular/Bold，OFL）
 exports/                  导出的 Web / 微信 / Unity / Native / iOS / Android 工程
 project.json              项目元数据与导出记录（相对路径）

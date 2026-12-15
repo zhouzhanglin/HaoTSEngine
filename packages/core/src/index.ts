@@ -46,6 +46,7 @@ export type {
   AudioHandle,
   AssetPreloadOptions,
   AssetPreloadProgress,
+  AssetUnloadReport,
 } from './assets';
 export { NullPhysicsWorld, integrateCharacterVertical } from './physics';
 export type {

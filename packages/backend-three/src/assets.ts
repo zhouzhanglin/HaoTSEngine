@@ -1,22 +1,60 @@
 import * as THREE from 'three';
-import { assertResPath, type AssetPreloadOptions, type IAssetManager } from '@haots/core';
+import {
+  assertResPath,
+  type AssetPreloadOptions,
+  type AssetUnloadReport,
+  type IAssetManager,
+} from '@haots/core';
 import { loadGltfLoader } from './gltf';
 import { getThreePlatform, loadTextureFromUrl } from './platform';
-import { loadRemoteManifest, preloadRemoteTag, preloadRemoteTags, resolveAssetUrl } from './remote';
+import {
+  isManifestPersistentAsset,
+  loadRemoteManifest,
+  preloadRemoteTag,
+  preloadRemoteTags,
+  resolveAssetUrl,
+} from './remote';
+
+interface CachedAssetEntry {
+  key: string;
+  path: string;
+  kind: 'model' | 'texture' | 'audio';
+  native: unknown;
+  refCount: number;
+  disposeNative: () => void;
+}
 
 /**
- * Web 资产加载：res:// → 静态目录。
- * 资源目录由 tools/asset-pipeline 从 assets/ 同步过来，保证与 Unity 端同源。
+ * Web / 微信 / Native 共用资产管理器（res:// → 静态目录 / 远程 CDN）。
  *
- * 所有 IO 都走 {@link getThreePlatform}：浏览器是 fetch / Image，
- * 微信小游戏是 wx 文件系统 / wx.createImage，同一个类两端都能用。
+ * 内置资产缓存、引用计数（refCount）与「不卸载（persistent）」保护：
+ * - 重复加载同一路径复用底层 GPU 资源并递增 refCount；
+ * - handle.dispose() 幂等递减 refCount（不立即销毁，避免短时间复载抖动）；
+ * - 切场景或内存紧张时手动调用 `unloadUnused()`，释放所有 `refCount <= 0`
+ *   且未标记为「不卸载」的资产。
  */
 export class ThreeAssets implements IAssetManager {
+  private readonly cache = new Map<string, CachedAssetEntry>();
+  private readonly inflight = new Map<string, Promise<CachedAssetEntry>>();
+  private readonly persistentOverrides = new Map<string, boolean>();
+  private readonly extraUnloadHooks = new Set<() => { unloaded: string[]; keptPersistent: string[]; keptInUse: string[] }>();
+
   constructor(private readonly baseUrl = '/assets') {}
 
+  private normalizeRes(path: string): string {
+    return `res://${assertResPath(path)}`;
+  }
+
   private url(path: string): string {
-    // 命中远程清单（manifest 的 remote.dirs）→ CDN 地址；否则本地静态目录，行为不变
-    return resolveAssetUrl(`res://${assertResPath(path)}`, this.baseUrl);
+    return resolveAssetUrl(this.normalizeRes(path), this.baseUrl);
+  }
+
+  /** 注册附加卸载钩子（例如 UGUI 静态图集页清理） */
+  registerUnloadHook(
+    hook: () => { unloaded: string[]; keptPersistent: string[]; keptInUse: string[] },
+  ): () => void {
+    this.extraUnloadHooks.add(hook);
+    return () => this.extraUnloadHooks.delete(hook);
   }
 
   /** 按 tag 预热远程资源（tag 由 edit:assets 的目录配置产生） */
@@ -29,42 +67,179 @@ export class ThreeAssets implements IAssetManager {
     await preloadRemoteTags(tags, options);
   }
 
+  isPersistent(path: string): boolean {
+    const res = this.normalizeRes(path);
+    const override = this.persistentOverrides.get(res);
+    if (override !== undefined) return override;
+    return isManifestPersistentAsset(res);
+  }
+
+  setPersistent(path: string, persistent: boolean): void {
+    this.persistentOverrides.set(this.normalizeRes(path), Boolean(persistent));
+  }
+
+  getRefCount(path: string): number {
+    const res = this.normalizeRes(path);
+    let total = 0;
+    for (const entry of this.cache.values()) {
+      if (entry.path === res) total += entry.refCount;
+    }
+    return total;
+  }
+
+  release(path: string): void {
+    const res = this.normalizeRes(path);
+    for (const entry of this.cache.values()) {
+      if (entry.path === res && entry.refCount > 0) {
+        entry.refCount -= 1;
+        return;
+      }
+    }
+  }
+
+  async unloadUnused(): Promise<AssetUnloadReport> {
+    await loadRemoteManifest();
+    const unloaded: string[] = [];
+    const keptPersistent: string[] = [];
+    const keptInUse: string[] = [];
+
+    for (const [key, entry] of [...this.cache.entries()]) {
+      if (this.isPersistent(entry.path)) {
+        keptPersistent.push(entry.path);
+        continue;
+      }
+      if (entry.refCount > 0) {
+        keptInUse.push(entry.path);
+        continue;
+      }
+      try {
+        entry.disposeNative();
+      } catch (err) {
+        console.warn(`[HaoTSGame] 卸载资产失败: ${entry.path}`, err);
+      }
+      this.cache.delete(key);
+      unloaded.push(entry.path);
+    }
+
+    for (const hook of this.extraUnloadHooks) {
+      const sub = hook();
+      unloaded.push(...sub.unloaded);
+      keptPersistent.push(...sub.keptPersistent);
+      keptInUse.push(...sub.keptInUse);
+    }
+
+    // 微信小游戏环境：释放显存后温和提示引擎回收 JS 内存
+    const wxGlobal = (globalThis as { wx?: { triggerGC?: () => void } }).wx;
+    if (unloaded.length > 0 && typeof wxGlobal?.triggerGC === 'function') {
+      try {
+        wxGlobal.triggerGC();
+      } catch {
+        // ignore
+      }
+    }
+
+    return { unloaded, keptPersistent, keptInUse };
+  }
+
+  private wrapHandle(entry: CachedAssetEntry, instanceNative?: unknown): {
+    path: string;
+    native: unknown;
+    dispose: () => void;
+  } {
+    entry.refCount += 1;
+    let released = false;
+    return {
+      path: entry.path,
+      native: instanceNative ?? entry.native,
+      dispose: () => {
+        if (released) return;
+        released = true;
+        if (entry.refCount > 0) entry.refCount -= 1;
+      },
+    };
+  }
+
+  private async getOrLoad(
+    kind: CachedAssetEntry['kind'],
+    path: string,
+    loader: (res: string) => Promise<{ native: unknown; disposeNative: () => void }>,
+  ): Promise<CachedAssetEntry> {
+    const res = this.normalizeRes(path);
+    const key = `${kind}:${res}`;
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const pending = this.inflight.get(key);
+    if (pending) return pending;
+
+    const promise = (async () => {
+      await loadRemoteManifest();
+      const loaded = await loader(res);
+      const entry: CachedAssetEntry = {
+        key,
+        path: res,
+        kind,
+        native: loaded.native,
+        refCount: 0,
+        disposeNative: loaded.disposeNative,
+      };
+      this.cache.set(key, entry);
+      return entry;
+    })();
+
+    this.inflight.set(key, promise);
+    try {
+      return await promise;
+    } finally {
+      this.inflight.delete(key);
+    }
+  }
+
   /** 模型目录（glTF 外部贴图 / bin 的相对基址） */
   private baseOf(path: string): string {
     return this.url(path).replace(/[^/]*$/, '');
   }
 
   async loadModel(path: string): Promise<{ path: string; native: unknown; dispose: () => void }> {
-    // 清单决定「res:// → 实际 URL」（带 hash / CDN）；首次用到时再拉一次即可（幂等、有缓存）
-    await loadRemoteManifest();
-    const GLTFLoader = await loadGltfLoader();
-    // 不用 loader.loadAsync(url)：它走 FileLoader → fetch / XMLHttpRequest，
-    // 小游戏里两者都没有。这里由平台读二进制，再交给 parseAsync。
-    const buffer = await getThreePlatform().loadArrayBuffer(this.url(path));
-    const gltf = await new GLTFLoader().parseAsync(buffer, this.baseOf(path));
-    return {
-      path,
-      native: gltf.scene,
-      dispose: () => {
-        gltf.scene.traverse((child: any) => {
-          child.geometry?.dispose?.();
-          const material = child.material;
-          if (Array.isArray(material)) material.forEach((m: any) => m.dispose?.());
-          else material?.dispose?.();
-        });
-      },
-    };
+    const entry = await this.getOrLoad('model', path, async (res) => {
+      const GLTFLoader = await loadGltfLoader();
+      const buffer = await getThreePlatform().loadArrayBuffer(this.url(res));
+      const gltf = await new GLTFLoader().parseAsync(buffer, this.baseOf(res));
+      return {
+        native: gltf.scene,
+        disposeNative: () => {
+          gltf.scene.traverse((child: any) => {
+            child.geometry?.dispose?.();
+            const material = child.material;
+            if (Array.isArray(material)) material.forEach((m: any) => m.dispose?.());
+            else material?.dispose?.();
+          });
+        },
+      };
+    });
+    // 多个实体复用同一模型时 clone 节点树（共享底层 Geometry/Material 显存），避免父节点冲突
+    const proto = entry.native as THREE.Object3D;
+    const instance = entry.refCount === 0 && !proto.parent ? proto : proto.clone(true);
+    return this.wrapHandle(entry, instance);
   }
 
   async loadTexture(path: string): Promise<{ path: string; native: unknown; dispose: () => void }> {
-    await loadRemoteManifest();
-    const texture = await loadTextureFromUrl(this.url(path), { colorSpace: THREE.SRGBColorSpace });
-    return { path, native: texture, dispose: () => texture.dispose() };
+    const entry = await this.getOrLoad('texture', path, async (res) => {
+      const texture = await loadTextureFromUrl(this.url(res), { colorSpace: THREE.SRGBColorSpace });
+      return {
+        native: texture,
+        disposeNative: () => texture.dispose(),
+      };
+    });
+    return this.wrapHandle(entry);
   }
 
   async loadAudio(path: string): Promise<{ path: string; native: unknown; dispose: () => void }> {
-    await loadRemoteManifest();
-    return { path, native: this.url(path), dispose: () => undefined };
+    const entry = await this.getOrLoad('audio', path, async (res) => ({
+      native: this.url(res),
+      disposeNative: () => undefined,
+    }));
+    return this.wrapHandle(entry);
   }
 
   async exists(path: string): Promise<boolean> {

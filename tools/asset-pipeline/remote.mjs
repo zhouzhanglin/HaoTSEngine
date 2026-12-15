@@ -134,16 +134,57 @@ export function hashedName(relativePath, bytes) {
 }
 
 /**
- * 构建 `remote.json` 内容。
- * @param {{ baseUrl?: string, entries: Array<{res: string, url: string, kind: string, tags?: string[]}> }} input
+ * 展开并校验 `persistent.dirs`（不卸载目录，语义与 remote.dirs 一致，递归含子目录）。
+ * @returns {{ dirs: string[], warnings: string[] }}
  */
-export function buildRemoteManifest({ baseUrl = '', entries = [] }) {
+export function buildPersistentDirs(manifest) {
+  const warnings = [];
+  const dirs = [];
+  const raw = manifest?.persistent?.dirs;
+  if (raw === undefined || raw === null) return { dirs, warnings };
+  if (!Array.isArray(raw)) {
+    warnings.push('persistent.dirs 不是数组，已忽略不卸载目录配置');
+    return { dirs, warnings };
+  }
+  const seen = new Set();
+  raw.forEach((entry, index) => {
+    const dir = normalizeDir(typeof entry === 'string' ? entry : entry?.dir);
+    if (!dir) {
+      warnings.push(`persistent.dirs[${index}] 为空（根目录不能整体设为不卸载），已跳过`);
+      return;
+    }
+    if (dir.includes('..') || dir.includes('\\')) {
+      warnings.push(`persistent.dirs[${index}] 含非法路径：${dir}，已跳过`);
+      return;
+    }
+    if (seen.has(dir)) return;
+    seen.add(dir);
+    dirs.push(dir);
+  });
+  return { dirs, warnings };
+}
+
+/** 资产或目录是否命中不卸载目录（递归） */
+export function isPersistentDirMatch(dirs, sourceOrDir) {
+  const value = normalizeDir(sourceOrDir);
+  if (!value) return false;
+  return dirs.some((dir) => dir !== '' && (value === dir || value.startsWith(`${dir}/`)));
+}
+
+/**
+ * 构建 `remote.json` 内容（同时承载运行时 `persistent` 不卸载资产表，供 Web/微信/Native 统一查询）。
+ * @param {{ baseUrl?: string, entries: Array<{res: string, url: string, kind: string, tags?: string[]}>, persistent?: string[] }} input
+ */
+export function buildRemoteManifest({ baseUrl = '', entries = [], persistent = [] }) {
   const sorted = [...entries].sort((a, b) => a.res.localeCompare(b.res));
   const table = {};
   for (const entry of sorted) {
     table[entry.res] = { url: entry.url, kind: entry.kind, tags: entry.tags ?? [] };
   }
-  return { version: 1, baseUrl, entries: table };
+  const uniquePersistent = [...new Set(persistent.filter((p) => typeof p === 'string' && p.length > 0))].sort();
+  return uniquePersistent.length > 0
+    ? { version: 1, baseUrl, entries: table, persistent: uniquePersistent }
+    : { version: 1, baseUrl, entries: table };
 }
 
 export function serializeRemoteManifest(manifest) {

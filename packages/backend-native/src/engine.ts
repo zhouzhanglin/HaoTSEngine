@@ -84,6 +84,7 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
     screenScale: uiScale,
     spriteAtlas: new SpriteAtlasIndex(),
   });
+  assets.registerUnloadHook(() => uguiRenderer.unloadUnusedTextures((p) => assets.isPersistent(p)));
 
   const ugui = new UGUIRoot(uguiRenderer, {
     input,

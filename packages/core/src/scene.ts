@@ -1,3 +1,4 @@
+import type { AssetHandle } from './assets';
 import type { IComponent } from './component';
 import { Entity, type EntityHooks } from './entity';
 import type { EngineTime } from './lifecycle';
@@ -82,7 +83,9 @@ export interface ISceneScope {
   createEntity(name?: string): Entity;
   /** 收养一个已在别处创建好的实体（例如工具函数内部创建的），dispose 时一并回收 */
   adopt(entity: Entity): Entity;
-  /** 回收作用域内的全部实体（含子树）；重复调用安全 */
+  /** 登记一个资产句柄，在 scope.dispose() 时自动调用 handle.dispose() 递减引用计数 */
+  trackAsset<T extends AssetHandle>(handle: T): T;
+  /** 回收作用域内的全部实体（含子树）及登记的资产句柄；重复调用安全 */
   dispose(): void;
 }
 
@@ -223,6 +226,7 @@ export abstract class SceneBase implements IScene, EntityHooks {
  */
 export class SceneScope implements ISceneScope {
   private readonly tracked = new Set<Entity>();
+  private readonly trackedAssets = new Set<AssetHandle>();
   private _disposed = false;
   private _created = 0;
 
@@ -257,6 +261,12 @@ export class SceneScope implements ISceneScope {
     return entity;
   }
 
+  trackAsset<T extends AssetHandle>(handle: T): T {
+    this.assertAlive();
+    this.trackedAssets.add(handle);
+    return handle;
+  }
+
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
@@ -265,6 +275,11 @@ export class SceneScope implements ISceneScope {
     const list = [...this.tracked].reverse();
     this.tracked.clear();
     for (const entity of list) this.scene.destroyEntity(entity);
+
+    // 释放本作用域登记的资产句柄（递减引用计数；实际显存由 engine.assets.unloadUnused() 统一回收）
+    const handles = [...this.trackedAssets];
+    this.trackedAssets.clear();
+    for (const handle of handles) handle.dispose();
   }
 
   private assertAlive(): void {

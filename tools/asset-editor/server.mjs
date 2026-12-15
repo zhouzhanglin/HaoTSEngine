@@ -196,6 +196,28 @@ function validateRemote(remote) {
 }
 
 /** 只校验管线依赖的契约字段；其余字段（notes 或将来新增的字段）一律原样放行 */
+function validatePersistent(persistent) {
+  if (persistent === undefined || persistent === null) return;
+  if (typeof persistent !== 'object' || Array.isArray(persistent)) {
+    throw new HttpError(400, 'persistent 必须是对象');
+  }
+  if (persistent.dirs === undefined || persistent.dirs === null) return;
+  if (!Array.isArray(persistent.dirs)) throw new HttpError(400, 'persistent.dirs 必须是数组');
+  const seen = new Set();
+  persistent.dirs.forEach((raw, index) => {
+    const label = `persistent.dirs[${index}]`;
+    if (typeof raw !== 'string' || raw.trim().length === 0) {
+      throw new HttpError(400, `${label} 不能为空`);
+    }
+    const dir = raw.replace(/^\/+|\/+$/g, '');
+    if (dir.includes('..') || dir.includes('\\')) {
+      throw new HttpError(400, `${label} 含非法路径：${raw}`);
+    }
+    if (seen.has(dir)) throw new HttpError(400, `${label} 重复：${dir}`);
+    seen.add(dir);
+  });
+}
+
 function validateManifest(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw new HttpError(400, '根节点必须是对象');
@@ -239,6 +261,7 @@ function validateManifest(data) {
   }
 
   validateRemote(data.remote);
+  validatePersistent(data.persistent);
 
   const seen = new Set();
   data.assets.forEach((asset, index) => {
@@ -267,6 +290,9 @@ function validateManifest(data) {
     }
     if (asset.atlasExclude !== undefined && typeof asset.atlasExclude !== 'boolean') {
       throw new HttpError(400, `${label}.atlasExclude 必须是布尔值`);
+    }
+    if (asset.persistent !== undefined && typeof asset.persistent !== 'boolean') {
+      throw new HttpError(400, `${label}.persistent 必须是布尔值`);
     }
     validateNotes(asset.notes, label);
   });

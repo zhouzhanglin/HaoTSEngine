@@ -178,6 +178,7 @@ export function createThreeEngine(options: ThreeEngineOptions = {}): ThreeEngine
     // 图集 / 九宫格元数据：与 Unity 端 Resources/haots/atlas 同源（atlas.json + slices.json）
     spriteAtlas: new SpriteAtlasIndex(),
   });
+  assets.registerUnloadHook(() => uguiRenderer.unloadUnusedTextures((p) => assets.isPersistent(p)));
   const ugui = new UGUIRoot(uguiRenderer, {
     input,
     textMeasurer: new CanvasTextMeasurer(),

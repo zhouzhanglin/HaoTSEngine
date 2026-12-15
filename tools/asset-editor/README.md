@@ -171,13 +171,41 @@ npm run assets        # 写 public/remote/ + public/assets/remote.json
 | 预加载 | `engine.assets.preloadByTags(['ui', 'common'])` / `preloadByTag('audio')`：按 tag 并集预热，失败不抛错，并发默认 4 |
 | 微信产物 | `weixin/remote/`（整目录上传 CDN，不进 `game.json` 分包、不计包体）；基址可用 `--remote-base` 或 `config.json` 的 `remoteBase` |
 
+## 内存常驻（不卸载 / `persistent`）
+
+默认情况下，切场景调用 `engine.assets.unloadUnused()` 会释放引用计数为 0 的纹理、音频、模型与 UGUI 静态图集页。
+对于需要常驻内存的通用资源（如通用 UI 按钮、常驻 BGM、公共图标图集），可在编辑器中按**目录**或**单文件**勾选「不卸载（内存常驻）」：
+
+```jsonc
+{
+  "persistent": {
+    "dirs": ["ui/common", "audio/common"]
+  },
+  "assets": [
+    { "path": "res://audio/bgm_main.mp3", "source": "audio/bgm_main.mp3", "persistent": true }
+  ]
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `persistent.dirs` | 相对 `assets/` 的目录数组（默认空），**对子目录递归生效** |
+| `assets[].persistent` | 单文件是否常驻，默认 `false`（未勾选时不写入字段） |
+
+**图集继承与导出规则**
+
+- **图集自动继承**：当某个打包图集的目录（`atlas.groups[].dir`）或其父目录勾选了「不卸载」，`npm run assets` 会自动把生成的图集元数据标为 `persistent: true`，并将所有图集页 `res://atlas/<name>.png` 加入常驻集合；
+- **Web / 微信 / Native 产物**：`npm run assets` 把合并后的常驻路径列表写入 `public/assets/remote.json` 的 `persistent` 字段（无需配置 CDN 也会输出）；
+- **Unity 产物**：写入 `Resources/haots/persistent.json.bytes`，Unity 运行时自动读取；
+- **运行时配合**：场景内加载的资产用 `scope.trackAsset(handle)` 托管，切场景时先 `scope.dispose()` 归零引用计数，再调用 `await engine.assets.unloadUnused()` 卸载非 `persistent` 资源。
+
 ## 功能
 
 - 左侧按 `assets/` 的**实际目录层级**显示树：目录可点击折叠/展开、带文件计数；搜索时自动展开命中文件所在的所有父目录
 - 未登记文件显示在它**所属的目录**里并标「登记」，点一下自动按约定生成 `path` / `unity`；清单里登记了但源文件不存在的条目标「缺文件」
-- 列表角标：「无描述」「9」（已设九宫格）、「A」（会进图集）、「单」（不参与图集）、「登记」
-- 右侧：图片预览（九宫格四条线可拖、也可直接填数字）、音频播放、三个契约字段只读展示
-- 点目录名选中目录后，右侧可开启/关闭图集、改图集名，并看到入集与排除数量
+- 列表角标：「无描述」「9」（已设九宫格）、「A」（会进图集）、「单」（不参与图集）、「驻」（内存常驻/不卸载）、「登记」
+- 右侧：图片预览（九宫格四条线可拖、也可直接填数字）、音频播放、单文件「不卸载」开关、三个契约字段只读展示
+- 点目录名选中目录后，右侧可开启/关闭图集、改图集名、配置远程（CDN）与「不卸载（内存常驻）」开关，并看到入集与排除数量
 - `Ctrl+S` 保存；保存前校验 `version` / `path` / `source` 唯一性与合法性；旧版本自动备份到 `.cache/asset-editor/`（最多保留 10 份）
 - 「复制 AI 摘要」/「下载摘要」：生成 `res://` 路径 + 用途 + 标签 + 九宫格的 Markdown，方便直接贴给 AI；**摘要不落盘**
 

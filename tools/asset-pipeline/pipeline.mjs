@@ -22,10 +22,12 @@ import { buildSlices } from './slices.mjs';
 import { buildAtlases } from './atlas.mjs';
 import {
   REMOTE_MANIFEST_FILE,
+  buildPersistentDirs,
   buildRemoteDirs,
   buildRemoteManifest,
   checkRemoteConsistency,
   hashedName,
+  isPersistentDirMatch,
   isRemoteSource,
   kindOf,
   remoteBaseUrl,
@@ -126,6 +128,14 @@ async function main() {
   const remote = buildRemoteDirs(manifest);
   warnings.push(...remote.warnings);
   const remoteBase = remoteBaseUrl(manifest);
+  const persistentCfg = buildPersistentDirs(manifest);
+  warnings.push(...persistentCfg.warnings);
+  const persistentResSet = new Set();
+  for (const asset of assets) {
+    if (asset.persistent === true || isPersistentDirMatch(persistentCfg.dirs, asset.source)) {
+      persistentResSet.add(asset.path);
+    }
+  }
   // hash 会随内容变化产生新文件名，必须整目录重建，否则旧文件会一直堆着
   for (const remoteRoot of remoteRoots) await rm(remoteRoot, { recursive: true, force: true });
   const remoteEntries = [];
@@ -154,6 +164,14 @@ async function main() {
       const target = path.join(resources, 'haots', asset.source);
       await rm(target, { force: true });
       await rm(`${target}.meta`, { force: true });
+    }
+  }
+
+  // 图集若所在目录勾选了「不卸载」，打包生成的图集页也自动标记为不卸载
+  for (const atlas of atlasResult.config.atlases) {
+    if (isPersistentDirMatch(persistentCfg.dirs, atlas.dir)) {
+      atlas.persistent = true;
+      persistentResSet.add(`res://atlas/${atlas.name}.png`);
     }
   }
 
@@ -319,20 +337,36 @@ async function main() {
   });
 
   // 远程清单：先自检「清单条目 ↔ 实际文件」一一对应，再写到各游戏 public/assets/remote.json
+  // 同时写入 persistent 不卸载清单，供 Web / 微信 / Native 运行时按 res:// 查询
   const hasRemote = remoteEntries.length > 0;
+  const persistentList = [...persistentResSet].sort();
   for (const problem of checkRemoteConsistency(remoteEntries, writtenRemote)) {
     errors.push(problem);
   }
   const remoteJson = serializeRemoteManifest(
-    buildRemoteManifest({ baseUrl: remoteBase, entries: remoteEntries }),
+    buildRemoteManifest({ baseUrl: remoteBase, entries: remoteEntries, persistent: persistentList }),
   );
   for (const webDir of webDirs) {
-    if (hasRemote) {
+    if (hasRemote || persistentList.length > 0) {
       await mkdir(webDir, { recursive: true });
       await writeFile(path.join(webDir, REMOTE_MANIFEST_FILE), remoteJson, 'utf8');
     } else {
       // 上一轮有、这轮没有：清掉，避免运行时按旧清单去 CDN 拿不存在的文件
       await rm(path.join(webDir, REMOTE_MANIFEST_FILE), { force: true });
+    }
+  }
+  // Unity 侧同步一份 persistent.json.bytes（位于 Resources/haots/ 下），供 Unity 端运行时读取
+  for (const resources of unityResourcesDirs) {
+    const persistentFile = path.join(resources, 'haots', 'persistent.json.bytes');
+    if (persistentList.length > 0) {
+      await mkdir(path.dirname(persistentFile), { recursive: true });
+      await writeFile(
+        persistentFile,
+        `${JSON.stringify({ version: 1, persistent: persistentList }, null, 2)}\n`,
+        'utf8',
+      );
+    } else {
+      await rm(persistentFile, { force: true });
     }
   }
 

@@ -315,6 +315,7 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
   private worldCamera: THREE.Camera | null = null;
   private readonly records = new Map<number, NodeRecord>();
   private readonly textures = new Map<string, Promise<THREE.Texture>>();
+  private readonly resolvedAtlasTextures = new Map<string, THREE.Texture>();
   /**
    * 文本 / 纯色共用的动态图集（材质与 draw call 的大头都在这）。
    * 惰性创建：没有 2D canvas 上下文的环境（SSR / jsdom 单测）自动降级为
@@ -1590,6 +1591,43 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     return allocated;
   }
 
+  /** 卸载当前 UI 树不再引用且非「不卸载（persistent）」的静态图集页贴图 */
+  unloadUnusedTextures(isPersistent: (resPath: string) => boolean): {
+    unloaded: string[];
+    keptPersistent: string[];
+    keptInUse: string[];
+  } {
+    const unloaded: string[] = [];
+    const keptPersistent: string[] = [];
+    const keptInUse: string[] = [];
+
+    const activeTextures = new Set<THREE.Texture>();
+    for (const rec of this.records.values()) {
+      if (rec.material?.map) activeTextures.add(rec.material.map);
+    }
+
+    for (const [key, tex] of [...this.resolvedAtlasTextures.entries()]) {
+      const imagePath = key.startsWith('atlas:') ? key.slice(6) : key;
+      const resPath = imagePath.startsWith('res://')
+        ? imagePath
+        : `res://${imagePath.replace(/^\/+/, '')}`;
+      if (isPersistent(resPath)) {
+        keptPersistent.push(resPath);
+        continue;
+      }
+      if (activeTextures.has(tex)) {
+        keptInUse.push(resPath);
+        continue;
+      }
+      tex.dispose();
+      this.resolvedAtlasTextures.delete(key);
+      this.textures.delete(key);
+      unloaded.push(resPath);
+    }
+
+    return { unloaded, keptPersistent, keptInUse };
+  }
+
   /** 图集命中则读大图并在其内部取子区域，否则按 res:// 路径加载独立文件 */
   private async loadSpriteTexture(
     sprite: string,
@@ -1608,7 +1646,9 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
           pending = load(atlasImageUrl(entry.image));
           this.textures.set(key, pending);
         }
-        return { texture: sRGBTexture(await pending), entry };
+        const tex = sRGBTexture(await pending);
+        this.resolvedAtlasTextures.set(key, tex);
+        return { texture: tex, entry };
       }
     }
 

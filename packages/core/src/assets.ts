@@ -30,6 +30,16 @@ export interface AssetPreloadOptions {
   onProgress?: (progress: AssetPreloadProgress) => void;
 }
 
+/** `assets.unloadUnused()` 的卸载统计结果 */
+export interface AssetUnloadReport {
+  /** 本次实际卸载的资产路径（引用计数 ≤ 0 且非「不卸载」） */
+  unloaded: string[];
+  /** 因标记为「不卸载（persistent）」而保留的资产路径 */
+  keptPersistent: string[];
+  /** 因仍有引用（refCount > 0）而保留的资产路径 */
+  keptInUse: string[];
+}
+
 export interface IAssetManager {
   loadModel(path: string): Promise<ModelHandle>;
   loadTexture(path: string): Promise<TextureHandle>;
@@ -46,6 +56,20 @@ export interface IAssetManager {
   preloadByTag?(tag: string, options?: AssetPreloadOptions): Promise<void>;
   /** 多 tag 预热（并集去重） */
   preloadByTags?(tags: readonly string[], options?: AssetPreloadOptions): Promise<void>;
+
+  /** 查询某资产是否标记为「不卸载（persistent）」 */
+  isPersistent?(path: string): boolean;
+  /** 运行时动态标记或取消「不卸载（persistent）」 */
+  setPersistent?(path: string, persistent: boolean): void;
+  /** 查询资产当前的引用计数（未缓存返回 0） */
+  getRefCount?(path: string): number;
+  /** 手动将指定资产的引用计数减 1（不立即释放 GPU 资源，等待 unloadUnused 统一清理） */
+  release?(path: string): void;
+  /**
+   * 手动卸载所有无引用（refCount <= 0）且非「不卸载（persistent）」的已缓存资产。
+   * 推荐在切场景（旧 scope.dispose() 之后）或内存紧张时由游戏手动调用。
+   */
+  unloadUnused?(): Promise<AssetUnloadReport>;
 }
 
 export function isValidResPath(path: string): boolean {

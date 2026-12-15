@@ -24,7 +24,7 @@
 | `games/__SLUG__/index.html` | 页面标题 / 容器样式 / 启动 loading 壳（可整块替换，保留 `HAOTS:STARTUP` 标记） |
 | `games/__SLUG__/package.json` | 只加依赖；`name` 保持 `@haots/example-__SLUG__` |
 | `assets/**` | 资源源文件 |
-| `assets/manifest.json` | 资源登记（path/source/notes/atlas/remote） |
+| `assets/manifest.json` | 资源登记（path/source/notes/atlas/remote/persistent） |
 
 **不要改** `packages/`、`tools/`、`docs/`、`project.json`（导出记录由客户端维护）、
 `games/__SLUG__/public/`（资源管线生成物）。
@@ -66,8 +66,7 @@
 - **会被文本撑开的节点写死 `sizeDelta`**：两端文本测量不同，靠内容撑开会错位。
 - **补间必须 `attach`**：`const tweens = new TweenSystem(); tweens.attach(engine);`
   否则 `tweens.count` 有值但画面不动。
-- **场景回收用 `scene.destroyEntity()` / `scene.createScope()`**，不要直接 `entity.destroy()`
-  （子节点会变成孤儿）。
+- **场景回收与资源卸载**：实体回收用 `scene.destroyEntity()` / `scene.createScope()`，不要直接 `entity.destroy()`（子节点会变成孤儿）；场景内加载的资产建议用 `scope.trackAsset(handle)` 托管，切场景时在 `scope.dispose()` 后调用 `await engine.assets.unloadUnused?.()` 释放无用资源（在资源编辑器中勾选「不卸载」的文件、目录及其打包图集会自动常驻跳过）。
 - **物理运动交给控制器/刚体**：`createCharacter` 后不要再每帧 `transform.setPosition` 覆盖。
 - **帧率无关**：所有移动/计时用 `dt`，不要按帧计数。
 - **列表类 UI 显式给 `key`**：结构复用按 key 比对，缺省会按「类型+序号」导致插入后整段重建。

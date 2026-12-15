@@ -112,6 +112,19 @@
       border-radius: 8px;
       padding: 0 5px;
     }
+    .persistent-tag {
+      flex: none;
+      font-size: 9px;
+      letter-spacing: 0;
+      color: #f2cc60;
+      border: 1px solid #f2cc6055;
+      border-radius: 8px;
+      padding: 0 5px;
+    }
+    .badge.persistent {
+      color: #f2cc60;
+      border-color: #f2cc6055;
+    }
     .tree-dir .twisty { width: 10px; flex: none; font-size: 10px; opacity: .85; }
     .tree-dir .dirname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tree-dir .count { margin-left: auto; flex: none; opacity: .7; font-size: 10px; }
@@ -354,6 +367,38 @@
     return filesUnder(dir).filter((file) => isRemoteSource(file.source)).length;
   }
 
+  // ---- 不卸载（常驻内存）：目录级 + 单文件级，目录对子目录及打包出的图集继承生效 ----
+  function persistentDirs() {
+    return state.manifest?.persistent?.dirs ?? [];
+  }
+
+  function hasPersistentDir(dir) {
+    return persistentDirs().some((item) => normalizeDir(item) === dir);
+  }
+
+  function isPersistentSource(source) {
+    return persistentDirs().some((raw) => {
+      const dir = normalizeDir(raw);
+      return dir !== '' && (source === dir || source.startsWith(`${dir}/`));
+    });
+  }
+
+  function setPersistentDir(dir, enabled) {
+    if (!state.manifest.persistent) state.manifest.persistent = {};
+    if (!Array.isArray(state.manifest.persistent.dirs)) state.manifest.persistent.dirs = [];
+    const list = state.manifest.persistent.dirs;
+    const index = list.findIndex((item) => normalizeDir(item) === dir);
+    if (enabled) {
+      if (index < 0) list.push(dir);
+    } else if (index >= 0) {
+      list.splice(index, 1);
+    }
+    if (list.length === 0) delete state.manifest.persistent;
+    markDirty();
+    renderList();
+    renderDetail();
+  }
+
   /** 空 remote 节点不留在 manifest 里（与 atlas 的处理一致） */
   function pruneRemote() {
     const remote = state.manifest.remote;
@@ -497,6 +542,7 @@
         <span class="dirname" title="${esc(dir.key)}/">${esc(dir.name)}</span>
         ${group ? `<span class="atlas-tag" title="打包进图集 ${esc(group.name || dir.key)}">图集</span>` : ''}
         ${remoteEntryOf(dir.key) ? `<span class="remote-tag" title="远程资源（CDN）：${esc((remoteEntryOf(dir.key).tags ?? []).join('、') || '未设 tag')}">远</span>` : ''}
+        ${hasPersistentDir(dir.key) ? '<span class="persistent-tag" title="不卸载（常驻内存，含子目录与图集）">驻</span>' : ''}
         <span class="count">${countEntries(dir)}</span>
       </div>`;
       if (open) html += `<div class="tree-children">${renderNodes(dir, forceExpand)}</div>`;
@@ -517,6 +563,9 @@
             : '') +
           (isRemoteSource(asset.source)
             ? '<span class="badge remote" title="远程资源（CDN）：导出到 remote/ 并带 hash">远</span>'
+            : '') +
+          (asset.persistent === true || isPersistentSource(asset.source)
+            ? '<span class="badge persistent" title="不卸载（常驻内存，切场景不回收）">驻</span>'
             : '') +
           (notes.nineSlice ? '<span class="badge dot" title="已设置九宫格">9</span>' : '') +
           (notes.description ? '' : '<span class="badge undoc">无描述</span>') +
@@ -668,6 +717,19 @@
       </div>` : ''}
 
       <div class="section">
+        <h2>内存常驻（不卸载）</h2>
+        <label class="row" style="gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="f-asset-persistent" ${asset.persistent === true ? 'checked' : ''} style="width: auto;" />
+          <span>不卸载（常驻内存，切场景时不释放）</span>
+        </label>
+        <p class="hint">${
+          isPersistentSource(asset.source)
+            ? '所属目录已勾选「不卸载」，当前资源已自动继承为常驻内存。'
+            : '默认为关闭；勾选后调用 <span class="mono">engine.assets.unloadUnused()</span> 时会跳过此资源，保持常驻内存。'
+        }</p>
+      </div>
+
+      <div class="section">
         <h2>说明（给 AI 与开发者看，运行时不读取）</h2>
         <div class="kv" style="grid-template-columns: 92px 1fr; align-items: start;">
           <span class="k" style="padding-top: 7px;">用途描述</span>
@@ -698,6 +760,13 @@
     renderPreview(asset, isImage, isAudio, ext);
     bindDetail(asset, isImage);
 
+    $('f-asset-persistent')?.addEventListener('change', (event) => {
+      if (event.target.checked) asset.persistent = true;
+      else delete asset.persistent;
+      markDirty();
+      renderList();
+    });
+
     if (inAtlas) {
       $('f-atlas-exclude')?.addEventListener('change', (event) => {
         if (event.target.checked) asset.atlasExclude = true;
@@ -727,6 +796,8 @@
     const remoteAssets = assets.filter((asset) => isRemoteSource(asset.source));
     const inheritedRemote = !remoteEntry && remoteFilesUnder(dir) > 0;
     const remoteFileCount = remoteFilesUnder(dir);
+    const dirPersistent = !isRoot && hasPersistentDir(dir);
+    const inheritedPersistent = !isRoot && !dirPersistent && isPersistentSource(dir);
 
     detail.innerHTML = `
       <div class="section">
@@ -778,6 +849,35 @@
                      : ''
                }
                ${remoteBase ? '' : '<p class="hint">还没设置 CDN 基址：点根目录 <span class="mono">assets/</span> 填一次即可。</p>'}`
+        }
+      </div>
+
+      <div class="section">
+        <h2>内存常驻（不卸载）</h2>
+        ${
+          isRoot
+            ? `<p class="hint">${
+                persistentDirs().length
+                  ? '已勾选不卸载的目录：' +
+                    persistentDirs()
+                      .map((item) => `<span class="mono">${esc(normalizeDir(item))}/</span>`)
+                      .join('、')
+                  : '根目录不能整体设为不卸载，请选择具体子目录（如 <span class="mono">ui/common/</span>）。'
+              }</p>`
+            : `<label class="row" style="gap: 8px; cursor: pointer;">
+                 <input type="checkbox" id="f-persistent-enabled" ${dirPersistent ? 'checked' : ''} style="width: auto;" />
+                 <span>不卸载（该目录及子目录常驻内存，切场景不回收）</span>
+               </label>
+               <p class="hint">${
+                 group
+                   ? '当前目录已启用图集：勾选后，打包生成的图集页也将自动标记为<b>不卸载</b>。'
+                   : '默认为关闭；勾选后该目录下所有文件在调用 <span class="mono">engine.assets.unloadUnused()</span> 时都不会被卸载。'
+               }</p>
+               ${
+                 inheritedPersistent
+                   ? '<p class="hint">当前目录已被<b>上级目录</b>设为不卸载（继承生效）。</p>'
+                   : ''
+               }`
         }
       </div>
 
@@ -840,6 +940,9 @@
     });
     $('f-atlas-enabled')?.addEventListener('change', (event) => {
       setAtlasGroup(dir, event.target.checked);
+    });
+    $('f-persistent-enabled')?.addEventListener('change', (event) => {
+      setPersistentDir(dir, event.target.checked);
     });
     $('f-atlas-name')?.addEventListener('change', (event) => {
       const target = atlasGroupOf(dir);

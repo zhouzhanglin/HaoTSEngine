@@ -31,6 +31,8 @@ export interface RemoteManifest {
   /** CDN 基址（可空 = 同源） */
   baseUrl: string;
   entries: Record<string, RemoteEntry>;
+  /** 标记为「不卸载（persistent）」的 res:// 资产路径（含继承自目录的图集页） */
+  persistent?: string[];
 }
 
 export interface RemotePreloadResult {
@@ -136,6 +138,21 @@ export function setRemoteManifest(data: RemoteManifest | null): void {
 
 let manifest: RemoteManifest | null = null;
 let manifestPromise: Promise<RemoteManifest | null> | null = null;
+let persistentSet = new Set<string>();
+
+/** 查询某 res:// 路径在清单中是否标记为「不卸载（persistent）」 */
+export function isManifestPersistentAsset(resPathOrRel: string): boolean {
+  if (persistentSet.size === 0) return false;
+  const key = resPathOrRel.startsWith('res://')
+    ? resPathOrRel
+    : `res://${resPathOrRel.replace(/^\/+/, '')}`;
+  return persistentSet.has(key);
+}
+
+/** 返回清单中所有标记为「不卸载」的 res:// 路径集合 */
+export function getManifestPersistentAssets(): ReadonlySet<string> {
+  return persistentSet;
+}
 
 /**
  * Web 生产构建会把整份清单内联进页面（`__HAOTS_REMOTE_MANIFEST__`）：
@@ -166,10 +183,17 @@ function normalizeManifest(raw: unknown): RemoteManifest | null {
       tags,
     };
   }
+  const persistent = Array.isArray(source.persistent)
+    ? source.persistent
+        .filter((item): item is string => typeof item === 'string' && item.length > 0)
+        .map((item) => (item.startsWith('res://') ? item : `res://${item.replace(/^\/+/, '')}`))
+    : [];
+  persistentSet = new Set(persistent);
   return {
     version: Number(source.version) || 1,
     baseUrl: typeof source.baseUrl === 'string' ? source.baseUrl.trim() : '',
     entries,
+    ...(persistent.length > 0 ? { persistent } : {}),
   };
 }
 
