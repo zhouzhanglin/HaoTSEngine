@@ -1,7 +1,7 @@
 import { UGUIComponent } from './component';
 import { Canvas } from './canvas';
 import { CanvasGroup } from './canvas-group';
-import { Graphic } from './graphic';
+import { Graphic, MeshGraphic } from './graphic';
 import { containsPoint, intersectRect, Mask, RectMask2D } from './mask';
 import type { UGUIObject } from './object';
 import type { UGUIRect, UGUIVector2 } from './types';
@@ -69,8 +69,20 @@ export class GraphicRaycaster extends UGUIComponent {
 
     const insideClip = !clip || containsPoint(clip, point.x, point.y);
     const graphic = element.components.find((c): c is Graphic => c instanceof Graphic && c.raycastTarget);
-    if (graphic && !blocked && insideClip && element.transform.contains(point.x, point.y)) {
-      hits.push({ graphic, element, localPoint: point });
+    if (graphic && !blocked && insideClip) {
+      let hit = false;
+      if (graphic instanceof MeshGraphic && graphic.raycastMesh) {
+        const local = element.transform.worldToLocalPoint(point.x, point.y);
+        if (local) {
+          const rect = element.transform.worldRect;
+          hit = graphic.containsLocalPoint(local.x, local.y, rect.width, rect.height);
+        }
+      } else {
+        hit = element.transform.contains(point.x, point.y);
+      }
+      if (hit) {
+        hits.push({ graphic, element, localPoint: point });
+      }
     }
 
     for (const child of element.transform.children) {

@@ -20,6 +20,7 @@ function createFakeBridge() {
     UGUISetUVRect: vi.fn(),
     UGUISetImage: vi.fn(),
     UGUISetMaterial: vi.fn(),
+    UGUISetMesh: vi.fn(),
     UGUISetText: vi.fn(),
     UGUISetTextStyle: vi.fn(),
     UGUISetTextOverflow: vi.fn(),
@@ -107,6 +108,53 @@ describe('UnityUGUIRenderer', () => {
     renderer.updateNode(2, { texture: null, uvRect: { x: 0, y: 0, width: 1, height: 1 } });
     expect(bridge.UGUISetTexture).toHaveBeenLastCalledWith(2, '');
     expect(bridge.UGUISetUVRect).toHaveBeenLastCalledWith(2, 0, 0, 1, 1);
+  });
+
+  it('mesh 节点下发 UGUISetMesh 与贴图', () => {
+    const bridge = createFakeBridge();
+    const renderer = new UnityUGUIRenderer(bridge);
+    renderer.createNode({
+      ...imageNode(),
+      id: 3,
+      type: 'mesh',
+      sprite: 'res://ui/hex.png',
+      mesh: {
+        positions: [0, 0, 1, 0, 0.5, 1],
+        indices: [0, 1, 2],
+        uvs: [0, 1, 1, 1, 0.5, 0],
+        colors: [1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0.5],
+        coordinateSpace: 'normalized',
+        version: 2,
+      },
+    });
+
+    expect(bridge.UGUICreateNode).toHaveBeenCalledWith(3, 1, 'mesh', true);
+    expect(bridge.UGUISetSprite).toHaveBeenCalledWith(3, 'res://ui/hex.png');
+    expect(bridge.UGUISetMesh).toHaveBeenCalledWith(
+      3,
+      [0, 0, 1, 0, 0.5, 1],
+      [0, 1, 1, 1, 0.5, 0],
+      [1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0.5],
+      [0, 1, 2],
+      true,
+    );
+
+    renderer.updateNode(3, {
+      mesh: {
+        positions: [10, 20, 30, 40, 50, 60],
+        indices: [0, 1, 2],
+        coordinateSpace: 'pixel',
+        version: 3,
+      },
+    });
+    expect(bridge.UGUISetMesh).toHaveBeenLastCalledWith(
+      3,
+      [10, 20, 30, 40, 50, 60],
+      [],
+      [],
+      [0, 1, 2],
+      false,
+    );
   });
 
   it('材质预设名下发与清除', () => {

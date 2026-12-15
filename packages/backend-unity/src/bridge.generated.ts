@@ -150,6 +150,7 @@ export interface GeneratedBridge {
   UGUISetGraphicVisible(id: number, visible: boolean): void;
   UGUISetImage(id: number, type: number, fillMethod: number, fillOrigin: number, fillAmount: number, preserveAspect: boolean, borderLeft: number, borderTop: number, borderRight: number, borderBottom: number): void;
   UGUISetMaterial(id: number, name: string): void;
+  UGUISetMesh?(id: number, positions: number[], uvs: number[], colors: number[], indices: number[], normalized: boolean): void;
   UGUISetOrder(id: number, order: number): void;
   UGUISetRect(id: number, x: number, y: number, width: number, height: number, pivotX: number, pivotY: number): void;
   UGUISetScale(id: number, x: number, y: number): void;

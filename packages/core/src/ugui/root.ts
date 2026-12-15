@@ -5,7 +5,7 @@ import { Canvas, CanvasScaler } from './canvas';
 import { CanvasGroup } from './canvas-group';
 import { EventSystem } from './event-system';
 import { isEffectProvider } from './effects';
-import { FallbackTextMeasurer, Graphic, Image, RawImage, Text, type ITextMeasurer } from './graphic';
+import { FallbackTextMeasurer, Graphic, Image, MeshGraphic, RawImage, Text, type ITextMeasurer } from './graphic';
 import { collectLayoutRoots, LayoutRebuilder } from './layout';
 import { intersectRect, Mask, RectMask2D } from './mask';
 import { UGUIObject } from './object';
@@ -14,6 +14,7 @@ import {
   type IUGUIRenderer,
   type UGUICanvasState,
   type UGUIEffectParams,
+  type UGUIMeshData,
   type UGUIPropertyDiff,
   type UGUIRect,
   type UGUIRenderNode,
@@ -63,6 +64,7 @@ interface NodeContext {
   image: Image | null;
   rawImage: RawImage | null;
   text: Text | null;
+  mesh: MeshGraphic | null;
   canvas: Canvas | null;
   type: UGUIRenderNodeType;
 }
@@ -321,6 +323,7 @@ export class UGUIRoot {
       let image: Image | null = null;
       let rawImage: RawImage | null = null;
       let text: Text | null = null;
+      let mesh: MeshGraphic | null = null;
       let canvas: Canvas | null = null;
       let group: CanvasGroup | null = null;
       let rectMask: RectMask2D | null = null;
@@ -329,6 +332,7 @@ export class UGUIRoot {
         if (component instanceof Canvas) canvas = component;
         else if (component instanceof RawImage) rawImage = component;
         else if (component instanceof Image) image = component;
+        else if (component instanceof MeshGraphic) mesh = component;
         else if (component instanceof Text) text = component;
         else if (component instanceof CanvasGroup) group = component;
         else if (component instanceof RectMask2D) rectMask = component;
@@ -366,8 +370,9 @@ export class UGUIRoot {
         image,
         rawImage,
         text,
+        mesh,
         canvas,
-        type: canvas ? 'canvas' : rawImage ? 'rawImage' : image ? 'image' : text ? 'text' : 'empty',
+        type: canvas ? 'canvas' : rawImage ? 'rawImage' : image ? 'image' : mesh ? 'mesh' : text ? 'text' : 'empty',
       });
     }
 
@@ -542,6 +547,7 @@ export class UGUIRoot {
     target.horizontalOverflow = undefined;
     target.verticalOverflow = undefined;
     target.textOutline = undefined;
+    target.mesh = undefined;
     target.effects = undefined;
     target.canvas = undefined;
 
@@ -585,6 +591,12 @@ export class UGUIRoot {
       targetUv.y = uvRect.y;
       targetUv.width = uvRect.width;
       targetUv.height = uvRect.height;
+    }
+
+    if (ctx.type === 'mesh' && ctx.mesh) {
+      target.sprite = ctx.mesh.sprite;
+      target.texture = ctx.mesh.texture;
+      target.mesh = ctx.mesh.toMeshData();
     }
 
     if (ctx.type === 'text' && ctx.text) {
@@ -673,6 +685,7 @@ export class UGUIRoot {
     if (prev.horizontalOverflow !== next.horizontalOverflow) changes.horizontalOverflow = next.horizontalOverflow;
     if (prev.verticalOverflow !== next.verticalOverflow) changes.verticalOverflow = next.verticalOverflow;
     if (!sameTextOutline(prev.textOutline, next.textOutline)) changes.textOutline = next.textOutline;
+    if (!sameMesh(prev.mesh, next.mesh)) changes.mesh = next.mesh;
     if (!sameEffects(prev.effects, next.effects)) changes.effects = next.effects;
     if (!sameClipRect(prev.clipRect, next.clipRect)) changes.clipRect = next.clipRect;
     // 裁剪来源变了才需要换材质；矩形平移（滚动）只更新裁剪平面
@@ -731,6 +744,11 @@ function sameEffects(a: UGUIEffectParams[] | undefined, b: UGUIEffectParams[] | 
 function sameTextOutline(a: UGUITextOutline | null | undefined, b: UGUITextOutline | null | undefined): boolean {
   if (!a || !b) return a === b;
   return a.width === b.width && sameRGBA(a.color, b.color);
+}
+
+function sameMesh(a: UGUIMeshData | null | undefined, b: UGUIMeshData | null | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.version === b.version;
 }
 
 function sameClipRect(a: UGUIRect | null | undefined, b: UGUIRect | null | undefined): boolean {

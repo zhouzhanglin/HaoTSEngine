@@ -85,8 +85,30 @@ export const UGUIRenderMode = {
 } as const;
 export type UGUIRenderMode = (typeof UGUIRenderMode)[keyof typeof UGUIRenderMode];
 
-/** 渲染节点类型：由元素上挂的组件推导（Canvas / Image / RawImage / Text / 空容器） */
-export type UGUIRenderNodeType = 'canvas' | 'image' | 'rawImage' | 'text' | 'empty';
+/** 渲染节点类型：由元素上挂的组件推导（Canvas / Image / RawImage / Text / Mesh / 空容器） */
+export type UGUIRenderNodeType = 'canvas' | 'image' | 'rawImage' | 'text' | 'mesh' | 'empty';
+
+/** 自定义 UI Mesh 的顶点坐标空间 */
+export type UGUIMeshCoordinateSpace = 'pixel' | 'normalized';
+
+/**
+ * 自定义 UI 网格数据（MeshGraphic 下发给渲染后端）。
+ *
+ * - positions: `[x0, y0, x1, y1, ...]`，原点在节点左上角，x 向右、y 向下；
+ *   `coordinateSpace === 'normalized'` 时按 `(0..1, 0..1)` 映射到 `(0..rect.width, 0..rect.height)`。
+ * - indices: `[i0, i1, i2, ...]`，三角形索引列表（3 的倍数）。
+ * - uvs: 可选 `[u0, v0, u1, v1, ...]`，UV 原点左下（与 OpenGL / Three / Unity 一致）。
+ * - colors: 可选 `[r0, g0, b0, a0, ...]`，0..1 归一化逐顶点 RGBA（与 Graphic.color 相乘）。
+ */
+export interface UGUIMeshData {
+  positions: number[];
+  indices: number[];
+  uvs?: number[];
+  colors?: number[];
+  coordinateSpace?: UGUIMeshCoordinateSpace;
+  /** 几何版本号：变更时递增，供 diff 与后端缓存快速判脏 */
+  version: number;
+}
 
 /** WorldSpace 画布的 3D 摆放 */
 export interface UGUICanvasWorldState {
@@ -164,6 +186,8 @@ export interface UGUIRenderNode {
   verticalOverflow?: UGUIVerticalOverflow;
   /** 文本描边（仅 text 节点；null/缺省 = 无描边） */
   textOutline?: UGUITextOutline | null;
+  /** 自定义网格数据（仅 mesh 节点） */
+  mesh?: UGUIMeshData | null;
   canvas?: UGUICanvasState;
   effects?: UGUIEffectParams[];
   /** 祖先链上 RectMask2D 的裁剪交集；null/缺省 = 不裁剪 */
@@ -228,6 +252,8 @@ export interface UGUIPropertyDiff {
   verticalOverflow?: UGUIVerticalOverflow;
   /** null = 清除文本描边 */
   textOutline?: UGUITextOutline | null;
+  /** 自定义网格数据变化 */
+  mesh?: UGUIMeshData | null;
   canvas?: UGUICanvasState;
   effects?: UGUIEffectParams[];
   /** null = 清除裁剪 */

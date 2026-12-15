@@ -112,6 +112,9 @@ export class UnityUGUIRenderer implements IUGUIRenderer {
     if (changes.sprite !== undefined) this.bridge.UGUISetSprite(id, changes.sprite ?? '');
     if (changes.material !== undefined) this.bridge.UGUISetMaterial(id, changes.material ?? '');
     if (changes.texture !== undefined) this.bridge.UGUISetTexture(id, changes.texture ?? '');
+    if (changes.mesh !== undefined && merged.type === 'mesh') {
+      this.applyMesh(id, merged);
+    }
     if (changes.uvRect) {
       this.bridge.UGUISetUVRect(id, changes.uvRect.x, changes.uvRect.y, changes.uvRect.width, changes.uvRect.height);
     }
@@ -185,6 +188,23 @@ export class UnityUGUIRenderer implements IUGUIRenderer {
 
   dispose(): void {
     this.clear();
+  }
+
+  /** 自定义 UI Mesh 下发给 C# HaoTSMeshGraphic */
+  private applyMesh(id: number, node: UGUIRenderNode): void {
+    const mesh = node.mesh;
+    if (!mesh) {
+      this.bridge.UGUISetMesh?.(id, [], [], [], [], false);
+      return;
+    }
+    this.bridge.UGUISetMesh?.(
+      id,
+      mesh.positions,
+      mesh.uvs ?? [],
+      mesh.colors ?? [],
+      mesh.indices,
+      mesh.coordinateSpace === 'normalized',
+    );
   }
 
   /** Image 绘制参数下发（类型/填充/九宫格边框），C# 侧落到 Image 与特效副本 */
@@ -315,6 +335,11 @@ export class UnityUGUIRenderer implements IUGUIRenderer {
       this.bridge.UGUISetTexture(node.id, node.texture ?? '');
       const uv = node.uvRect ?? { x: 0, y: 0, width: 1, height: 1 };
       this.bridge.UGUISetUVRect(node.id, uv.x, uv.y, uv.width, uv.height);
+    }
+    if (node.type === 'mesh') {
+      if (node.sprite) this.bridge.UGUISetSprite(node.id, node.sprite);
+      else if (node.texture) this.bridge.UGUISetTexture(node.id, node.texture);
+      this.applyMesh(node.id, node);
     }
     // 材质预设（Graphic 基类级，Image/RawImage/Text 通用；空 = 恢复默认）
     if (node.material) this.bridge.UGUISetMaterial(node.id, node.material);

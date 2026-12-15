@@ -155,6 +155,7 @@ namespace HaoTS
 
                 if (type == "image") node.Go.AddComponent<Image>();
                 else if (type == "rawImage") node.Go.AddComponent<RawImage>();
+                else if (type == "mesh") node.Go.AddComponent<HaoTSMeshGraphic>();
                 // 文本用 TextMeshPro：只有 SDF 才有「贴合字形、随字号缩放」的真描边
                 else if (type == "text") node.Go.AddComponent<TextMeshProUGUI>();
             }
@@ -258,16 +259,18 @@ namespace HaoTS
             if (text != null) text.color = color;
         }
 
-        /// <summary>RawImage 贴图（Texture 而非 Sprite，不做九宫格/填充）</summary>
+        /// <summary>RawImage / MeshGraphic 贴图（Texture 而非 Sprite，不做九宫格/填充）</summary>
         public void UGUISetTexture(int id, string path)
         {
             if (!_uguiNodes.TryGetValue(id, out var node) || node.Go == null) return;
             var rawImage = node.Go.GetComponent<RawImage>();
-            if (rawImage == null) return;
+            var meshGraphic = rawImage == null ? node.Go.GetComponent<HaoTSMeshGraphic>() : null;
+            if (rawImage == null && meshGraphic == null) return;
 
             if (string.IsNullOrEmpty(path))
             {
-                rawImage.texture = null;
+                if (rawImage != null) rawImage.texture = null;
+                if (meshGraphic != null) meshGraphic.SetTexture(null, new Vector4(0f, 0f, 1f, 1f));
                 return;
             }
 
@@ -275,16 +278,18 @@ namespace HaoTS
             if (path.StartsWith("rt://", System.StringComparison.Ordinal))
             {
                 var cameraIdText = path.Substring(5);
+                Texture targetTex = null;
                 if (int.TryParse(cameraIdText, out var cameraId) && _renderTextures.TryGetValue(cameraId, out var target))
                 {
-                    rawImage.texture = target;
+                    targetTex = target;
                 }
                 else
                 {
-                    rawImage.texture = null;
                     Debug.LogWarning("[HaoTS] RawImage 引用的渲染纹理不存在: " + path +
                         "（相机实体要先 SetCameraRenderTarget）");
                 }
+                if (rawImage != null) rawImage.texture = targetTex;
+                if (meshGraphic != null) meshGraphic.SetTexture(targetTex, new Vector4(0f, 0f, 1f, 1f));
                 return;
             }
 
@@ -295,7 +300,8 @@ namespace HaoTS
                     $"[HaoTS] RawImage 贴图加载失败：{path}（Resources/{ToResourcePath(path)} 不存在）。" +
                     "检查 Unity 是否已完成导入，或先跑 npm run assets。");
             }
-            rawImage.texture = texture;
+            if (rawImage != null) rawImage.texture = texture;
+            if (meshGraphic != null) meshGraphic.SetTexture(texture, new Vector4(0f, 0f, 1f, 1f));
         }
 
         /// <summary>RawImage 的 UV 区域（UV 空间，原点左下；可做子区域/平铺/滚动）</summary>
@@ -325,6 +331,35 @@ namespace HaoTS
         public void UGUISetSprite(int id, string path)
         {
             if (!_uguiNodes.TryGetValue(id, out var node) || node.Go == null) return;
+            var meshGraphic = node.Go.GetComponent<HaoTSMeshGraphic>();
+            if (meshGraphic != null)
+            {
+                if (string.IsNullOrEmpty(path))
+                {
+                    meshGraphic.SetTexture(null, new Vector4(0f, 0f, 1f, 1f));
+                    return;
+                }
+                var meshAtlasEntry = GetAtlasSpriteEntry(path);
+                if (meshAtlasEntry != null)
+                {
+                    var meshAtlasSprite = GetAtlasSprite(meshAtlasEntry);
+                    if (meshAtlasSprite != null && meshAtlasSprite.texture != null)
+                    {
+                        var tex = meshAtlasSprite.texture;
+                        var tr = meshAtlasSprite.textureRect;
+                        var uvWin = new Vector4(
+                            tr.xMin / tex.width,
+                            tr.yMin / tex.height,
+                            tr.xMax / tex.width,
+                            tr.yMax / tex.height);
+                        meshGraphic.SetTexture(tex, uvWin);
+                        return;
+                    }
+                }
+                var meshTex = Resources.Load<Texture2D>(ToResourcePath(path));
+                meshGraphic.SetTexture(meshTex, new Vector4(0f, 0f, 1f, 1f));
+                return;
+            }
             var image = node.Go.GetComponent<Image>();
             if (image == null) return;
 
@@ -1100,6 +1135,15 @@ namespace HaoTS
             }
         }
 
+        /// <summary>自定义 UI 网格数据下发（MeshGraphic → HaoTSMeshGraphic）</summary>
+        public void UGUISetMesh(int id, float[] positions, float[] uvs, float[] colors, int[] indices, bool normalized)
+        {
+            if (!_uguiNodes.TryGetValue(id, out var node) || node.Go == null) return;
+            var meshGraphic = node.Go.GetComponent<HaoTSMeshGraphic>();
+            if (meshGraphic == null) return;
+            meshGraphic.SetMeshData(positions, uvs, colors, indices, normalized);
+        }
+
         private static void ResetUGuiRect(RectTransform rect)
         {
             rect.anchorMin = new Vector2(0f, 1f);
@@ -1145,6 +1189,92 @@ namespace HaoTS
                 Type = "canvas",
             };
             return _uguiFallbackCanvasId;
+        }
+    }
+
+    /// <summary>
+    /// 自定义非矩形 UI 网格组件（对应 TS core 的 MeshGraphic）。
+    /// 继承 MaskableGraphic，天然支持 Unity UGUI 的 Mask / RectMask2D / CanvasGroup / 合批与自定义 UI 材质。
+    /// </summary>
+    public sealed class HaoTSMeshGraphic : MaskableGraphic
+    {
+        private Texture _texture;
+        private Vector4 _uvWindow = new Vector4(0f, 0f, 1f, 1f);
+        private float[] _positions;
+        private float[] _uvs;
+        private float[] _colors;
+        private int[] _indices;
+        private bool _normalized;
+
+        public override Texture mainTexture => _texture != null ? _texture : s_WhiteTexture;
+
+        public void SetTexture(Texture texture, Vector4 uvWindow)
+        {
+            _texture = texture;
+            _uvWindow = uvWindow;
+            SetMaterialDirty();
+            SetVerticesDirty();
+        }
+
+        public void SetMeshData(float[] positions, float[] uvs, float[] colors, int[] indices, bool normalized)
+        {
+            _positions = positions;
+            _uvs = uvs;
+            _colors = colors;
+            _indices = indices;
+            _normalized = normalized;
+            SetVerticesDirty();
+        }
+
+        protected override void OnPopulateMesh(VertexHelper vh)
+        {
+            vh.Clear();
+            if (_positions == null || _positions.Length < 6 || _indices == null || _indices.Length < 3)
+            {
+                return;
+            }
+
+            var rect = GetPixelAdjustedRect();
+            int vertCount = _positions.Length / 2;
+            bool hasUvs = _uvs != null && _uvs.Length >= vertCount * 2;
+            bool hasColors = _colors != null && _colors.Length >= vertCount * 4;
+            Color baseColor = color;
+
+            for (int i = 0; i < vertCount; i++)
+            {
+                float px = _normalized ? _positions[i * 2] * rect.width : _positions[i * 2];
+                float py = _normalized ? _positions[i * 2 + 1] * rect.height : _positions[i * 2 + 1];
+                float u = hasUvs ? _uvs[i * 2] : 0f;
+                float v = hasUvs ? _uvs[i * 2 + 1] : 0f;
+                u = Mathf.Lerp(_uvWindow.x, _uvWindow.z, u);
+                v = Mathf.Lerp(_uvWindow.y, _uvWindow.w, v);
+
+                Color c = baseColor;
+                if (hasColors)
+                {
+                    c.r *= _colors[i * 4];
+                    c.g *= _colors[i * 4 + 1];
+                    c.b *= _colors[i * 4 + 2];
+                    c.a *= _colors[i * 4 + 3];
+                }
+
+                vh.AddVert(
+                    new Vector3(rect.xMin + px, rect.yMax - py, 0f),
+                    (Color32)c,
+                    new Vector2(u, v));
+            }
+
+            int triCount = _indices.Length / 3;
+            for (int i = 0; i < triCount; i++)
+            {
+                int a = _indices[i * 3];
+                int b = _indices[i * 3 + 1];
+                int c = _indices[i * 3 + 2];
+                if (a >= 0 && b >= 0 && c >= 0 && a < vertCount && b < vertCount && c < vertCount)
+                {
+                    vh.AddTriangle(a, b, c);
+                }
+            }
         }
     }
 }

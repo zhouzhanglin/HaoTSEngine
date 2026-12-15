@@ -1,4 +1,4 @@
-<!-- haots-template: 4 -->
+<!-- haots-template: 5 -->
 # __NAME__
 
 > 本文是**当前项目文档**；框架通用文档见 `docs/FRAMEWORK.md`。不要在这里维护框架 API / 双端差异。

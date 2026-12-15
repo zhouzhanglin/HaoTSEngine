@@ -18,6 +18,7 @@ import type {
   UGUIImageFillMethod,
   UGUIImageFillOrigin,
   UGUIImageType,
+  UGUIMeshData,
   UGUIPropertyDiff,
   UGUIRect,
   UGUIRenderNode,
@@ -162,6 +163,11 @@ interface NodeRecord {
   clipPlanes: THREE.Plane[] | null;
   /** Image 绘制参数（Simple/Sliced/Tiled/Filled） */
   imageState: ImageState;
+  /** 自定义网格数据（type === 'mesh' 时有效） */
+  meshData: UGUIMeshData | null;
+  /** MeshGraphic 的 sprite / texture 源路径（sprite 优先） */
+  meshSpritePath: string | null;
+  meshTexturePath: string | null;
   /** 几何重建缓存键，避免每帧重建 BufferGeometry */
   /** Image 几何缓存签名（数值比较，rect 每帧变化时不产生字符串） */
   imageSig: ImageSig | null;
@@ -455,6 +461,8 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
 
     if (node.type === 'image' || node.type === 'text' || node.type === 'rawImage') {
       geometry = new THREE.PlaneGeometry(1, 1);
+    } else if (node.type === 'mesh') {
+      geometry = new THREE.BufferGeometry();
     }
 
     const record: NodeRecord = {
@@ -497,6 +505,9 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
         amount: 1,
         preserveAspect: false,
       },
+      meshData: null,
+      meshSpritePath: null,
+      meshTexturePath: null,
       imageSig: null,
       textureSize: null,
       color: { r: 255, g: 255, b: 255, a: 1 },
@@ -623,7 +634,19 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
       this.rebuildImageGeometry(record, true);
     }
     if (changes.color) this.applyColor(record, changes.color);
-    if (changes.sprite !== undefined) this.applySprite(record, changes.sprite);
+    if (record.type === 'mesh') {
+      if (changes.sprite !== undefined) record.meshSpritePath = changes.sprite ?? null;
+      if (changes.texture !== undefined) record.meshTexturePath = changes.texture ?? null;
+      if (changes.sprite !== undefined || changes.texture !== undefined) {
+        this.applySprite(record, record.meshSpritePath ?? record.meshTexturePath);
+      }
+      if (changes.mesh !== undefined) {
+        record.meshData = changes.mesh ?? null;
+        this.rebuildCustomMeshGeometry(record);
+      }
+    } else {
+      if (changes.sprite !== undefined) this.applySprite(record, changes.sprite);
+    }
     if (changes.material !== undefined) {
       record.materialName = changes.material ?? null;
       this.syncMaterial(record);
@@ -1112,6 +1135,13 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
       record.uvRect = node.uvRect ? { ...node.uvRect } : { x: 0, y: 0, width: 1, height: 1 };
       this.applyUvRect(record);
     }
+    if (node.type === 'mesh') {
+      record.meshData = node.mesh ?? null;
+      record.meshSpritePath = node.sprite ?? null;
+      record.meshTexturePath = node.texture ?? null;
+      this.applySprite(record, record.meshSpritePath ?? record.meshTexturePath);
+      this.rebuildCustomMeshGeometry(record);
+    }
     this.rebuildImageGeometry(record, true);
     if (node.type === 'text') {
       this.applyText(
@@ -1243,14 +1273,19 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
 
     const scale = record.canvasScale * this.screenScale();
     if (record.mesh) {
-      const pad = record.type === 'text' ? Math.max(record.textState?.outlineWidth ?? 0, 0) : 0;
-      const width = Math.max(record.rect.width + pad * 2, 0.0001) * scale;
-      const height = Math.max(record.rect.height + pad * 2, 0.0001) * scale;
-      record.mesh.scale.set(width, height, 1);
+      if (record.type === 'mesh') {
+        record.mesh.scale.set(scale, scale, 1);
+      } else {
+        const pad = record.type === 'text' ? Math.max(record.textState?.outlineWidth ?? 0, 0) : 0;
+        const width = Math.max(record.rect.width + pad * 2, 0.0001) * scale;
+        const height = Math.max(record.rect.height + pad * 2, 0.0001) * scale;
+        record.mesh.scale.set(width, height, 1);
+      }
     }
     this.applyEffectTransforms(record, scale);
     // 九宫格边框在目标矩形很小时要收缩，尺寸变化后几何需重算
     this.rebuildImageGeometry(record);
+    if (record.type === 'mesh') this.rebuildCustomMeshGeometry(record);
     // 位置统一在 updateHierarchy 里按父子层级换算（父节点 rect 变化需联动子节点）。
     // 只标**所属画布**脏：滚动内容画布时，HUD 画布不参与位置重算（Unity 的 per-Canvas 语义）
     this.markHierarchyDirty(record.type === 'canvas' ? undefined : record.canvasRootId);
@@ -1351,13 +1386,97 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     const count = position.count;
     const { r, g, b, a } = record.color;
     scratchColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+    const baseR = scratchColor.r;
+    const baseG = scratchColor.g;
+    const baseB = scratchColor.b;
     let attribute = geometry.getAttribute('color') as THREE.BufferAttribute | undefined;
     if (!attribute || attribute.count !== count) {
       attribute = new THREE.BufferAttribute(new Float32Array(count * 4), 4);
       geometry.setAttribute('color', attribute);
     }
-    for (let i = 0; i < count; i++) attribute.setXYZW(i, scratchColor.r, scratchColor.g, scratchColor.b, a);
+    const vertColors = record.type === 'mesh' ? record.meshData?.colors : undefined;
+    if (vertColors && vertColors.length >= count * 4) {
+      for (let i = 0; i < count; i++) {
+        scratchColor.setRGB(
+          vertColors[i * 4],
+          vertColors[i * 4 + 1],
+          vertColors[i * 4 + 2],
+          THREE.SRGBColorSpace,
+        );
+        attribute.setXYZW(
+          i,
+          baseR * scratchColor.r,
+          baseG * scratchColor.g,
+          baseB * scratchColor.b,
+          a * vertColors[i * 4 + 3],
+        );
+      }
+    } else {
+      for (let i = 0; i < count; i++) attribute.setXYZW(i, baseR, baseG, baseB, a);
+    }
     attribute.needsUpdate = true;
+  }
+
+  /** 按 MeshGraphic 下发的顶点/索引/UV 重建自定义 BufferGeometry（以 rect 中心为局部原点，y 向上） */
+  private rebuildCustomMeshGeometry(record: NodeRecord): void {
+    if (record.type !== 'mesh' || !record.geometry) return;
+    const geometry = record.geometry;
+    const data = record.meshData;
+    const rawPos = data?.positions;
+    const rawIdx = data?.indices;
+    const vertCount = rawPos ? Math.floor(rawPos.length / 2) : 0;
+
+    if (!data || !rawPos || vertCount < 3 || !rawIdx || rawIdx.length < 3) {
+      geometry.setIndex([]);
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+      geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(0), 2));
+      geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(0), 4));
+      return;
+    }
+
+    const w = record.rect.width;
+    const h = record.rect.height;
+    const halfW = w * 0.5;
+    const halfH = h * 0.5;
+    const normalized = data.coordinateSpace === 'normalized';
+
+    const positions = new Float32Array(vertCount * 3);
+    for (let i = 0; i < vertCount; i++) {
+      const px = normalized ? rawPos[i * 2] * w : rawPos[i * 2];
+      const py = normalized ? rawPos[i * 2 + 1] * h : rawPos[i * 2 + 1];
+      positions[i * 3] = px - halfW;
+      positions[i * 3 + 1] = halfH - py;
+      positions[i * 3 + 2] = 0;
+    }
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+    const uvs = new Float32Array(vertCount * 2);
+    const rawUvs = data.uvs;
+    const win = record.uvWindow;
+    const uSpan = win ? win.u1 - win.u0 : 1;
+    const vSpan = win ? win.v1 - win.v0 : 1;
+    for (let i = 0; i < vertCount; i++) {
+      const u = rawUvs && i * 2 + 1 < rawUvs.length ? rawUvs[i * 2] : 0;
+      const v = rawUvs && i * 2 + 1 < rawUvs.length ? rawUvs[i * 2 + 1] : 0;
+      uvs[i * 2] = win ? win.u0 + u * uSpan : u;
+      uvs[i * 2 + 1] = win ? win.v0 + v * vSpan : v;
+    }
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+
+    const triCount = Math.floor(rawIdx.length / 3);
+    const validIndices: number[] = [];
+    for (let i = 0; i < triCount * 3; i += 3) {
+      const a = rawIdx[i];
+      const b = rawIdx[i + 1];
+      const c = rawIdx[i + 2];
+      if (a >= 0 && b >= 0 && c >= 0 && a < vertCount && b < vertCount && c < vertCount) {
+        validIndices.push(a, b, c);
+      }
+    }
+    geometry.setIndex(validIndices);
+
+    this.applyVertexColor(record);
+    geometry.computeBoundingSphere();
   }
 
   /**
@@ -1376,7 +1495,7 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
    * 贴图异步到位、文本重烘、裁剪变化时都会重新调用，旧材质留在缓存里复用。
    */
   private syncMaterial(record: NodeRecord): void {
-    if (record.type !== 'image' && record.type !== 'text' && record.type !== 'rawImage') return;
+    if (record.type !== 'image' && record.type !== 'text' && record.type !== 'rawImage' && record.type !== 'mesh') return;
 
     const key = this.materialKeyOf(record);
     let material = this.materials.get(key);
@@ -1501,6 +1620,14 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     record.spritePath = sprite;
 
     if (!sprite) {
+      if (record.type === 'mesh') {
+        record.texture = null;
+        record.uvWindow = null;
+        record.textureSize = null;
+        this.syncMaterial(record);
+        this.rebuildCustomMeshGeometry(record);
+        return;
+      }
       const atlas = this.ensureTextAtlas();
       if (atlas) {
         // 纯色：UV 指向共享图集的白块，材质与文本一致（能合批）
@@ -1701,6 +1828,7 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     this.rebuildImageGeometry(record, true);
     // RawImage 的 uvRect 依赖 uvWindow（贴图可能刚被打进图集 / 子区域），必须此时重算
     if (record.type === 'rawImage') this.applyUvRect(record);
+    if (record.type === 'mesh') this.rebuildCustomMeshGeometry(record);
     // 材质（贴图）变化已由 syncMaterial 标了分段脏；这里只需保证几何被重烘
     this.markBatchGeometryDirty(record);
   }

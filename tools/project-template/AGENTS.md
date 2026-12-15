@@ -1,4 +1,4 @@
-<!-- haots-template: 4 -->
+<!-- haots-template: 5 -->
 # AGENTS.md —— 给 AI / 协作者的开发规则
 
 本文件是**当前项目的硬性约束**。开始写代码前先读一遍；与它冲突的做法一律视为错误。
@@ -95,7 +95,7 @@ Game 视图比例会变（100:216、3:4 等），布局**不能写死绝对像�
   （`ScaleWithScreenSize` + `MatchWidthOrHeight` / `Expand` / `Shrink`）、`CanvasGroup`
 - 布局：`RectTransform`（锚点 / 中心点 / `sizeDelta`）、`Horizontal/Vertical/GridLayoutGroup`、
   `LayoutElement`、`ContentSizeFitter`、`AspectRatioFitter`、富文本
-- 控件：`Image` / `RawImage` / `Text` / `Button` / `Toggle` / `ToggleGroup` / `Slider` /
+- 控件：`Image` / `RawImage` / `MeshGraphic`（自定义非矩形网格，支持多边形/雷达图/顶点色/精确三角形命中） / `Text` / `Button` / `Toggle` / `ToggleGroup` / `Slider` /
   `Scrollbar` / `ScrollRect` / `Dropdown` / `InputField`
 - 交互与效果：`EventSystem` + `GraphicRaycaster`（含多指、`Navigation`）、
   `Mask` / `RectMask2D`、`Outline` / `Shadow`

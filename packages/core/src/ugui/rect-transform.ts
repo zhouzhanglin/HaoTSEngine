@@ -230,17 +230,29 @@ export class RectTransform {
   }
 
   /**
+   * 把 Canvas 局部（世界）坐标逆变换到节点未缩放局部坐标（原点在节点左上角，y 向下）。
+   * 若任一轴 localScale 为 0 返回 null。
+   */
+  worldToLocalPoint(worldX: number, worldY: number): UGUIVector2 | null {
+    if (this.localScale.x === 0 || this.localScale.y === 0) return null;
+    const rect = this._worldRect;
+    const pivotX = rect.x + this.pivot.x * rect.width;
+    const pivotY = rect.y + this.pivot.y * rect.height;
+    const x = pivotX + (worldX - pivotX) / this.localScale.x;
+    const y = pivotY + (worldY - pivotY) / this.localScale.y;
+    return { x: x - rect.x, y: y - rect.y };
+  }
+
+  /**
    * 判断视口坐标是否落在世界 rect 内（命中测试用）。
    * localScale 围绕 pivot 缩放了视觉区域（渲染端行为），这里把指针点
    * 逆变换回未缩放空间再判边界，保证命中区域与看到的区域一致
    * （Unity 端 GraphicRaycaster 走真实变换，天然如此）。
    */
   contains(worldX: number, worldY: number): boolean {
+    const local = this.worldToLocalPoint(worldX, worldY);
+    if (!local) return false;
     const rect = this._worldRect;
-    const pivotX = rect.x + this.pivot.x * rect.width;
-    const pivotY = rect.y + this.pivot.y * rect.height;
-    const x = pivotX + (worldX - pivotX) / this.localScale.x;
-    const y = pivotY + (worldY - pivotY) / this.localScale.y;
-    return x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height;
+    return local.x >= 0 && local.x <= rect.width && local.y >= 0 && local.y <= rect.height;
   }
 }

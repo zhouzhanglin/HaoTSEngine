@@ -227,7 +227,7 @@ image.material = 'ToonRim';
 | 2D 骨骼 | `Hao2dAnimation`（`Hao2dAnimationDesc` / `Hao2dPendingOp`） |
 | 补间 | `TweenSystem` `Tween` `TweenBase` `Sequence` `ActionTween` `UIStyleTween` `tweenTo` `easeWith` `Ease` `evaluateEase` `lerpValue` `parseColor` `formatColor` |
 | 声明式 UI | `UIRoot` `NullUIRenderer` `panel` `text` `button` `image` `DESIGN_RESOLUTION`（+ `UINode` / `UIStyle` / `UILength` / `UIStyleSource`） |
-| UGUI | `UGUIRoot` `UGUIObject` `UGUIComponent` `RectTransform` `Canvas` `CanvasScaler` `CanvasGroup` `EventSystem` `GraphicRaycaster` `Text` `Image` `RawImage` `Button` `Toggle` `ToggleGroup` `Slider` `Scrollbar` `ScrollRect` `Dropdown` `InputField` `Mask` `RectMask2D` `Outline` `Shadow` `LayoutElement` `Horizontal/Vertical/GridLayoutGroup` `ContentSizeFitter` `AspectRatioFitter` `parseRichText` 等 |
+| UGUI | `UGUIRoot` `UGUIObject` `UGUIComponent` `RectTransform` `Canvas` `CanvasScaler` `CanvasGroup` `EventSystem` `GraphicRaycaster` `Text` `Image` `RawImage` `MeshGraphic` `Button` `Toggle` `ToggleGroup` `Slider` `Scrollbar` `ScrollRect` `Dropdown` `InputField` `Mask` `RectMask2D` `Outline` `Shadow` `LayoutElement` `Horizontal/Vertical/GridLayoutGroup` `ContentSizeFitter` `AspectRatioFitter` `parseRichText` 等 |
 
 > 后端差异只有一处：`engine.ugui` 挂在**引擎句柄**（`ThreeEngineHandle` / `UnityEngineHandle`）上，`IEngine` 接口里没有它。
 > 玩法代码如果只依赖 `IEngine`，把句柄类型收窄成 `IEngine & { ugui: UGUIRoot }` 即可（见「新建一个游戏」的模板）。
@@ -1400,7 +1400,7 @@ Web 端的 UGUI 是**逐节点绘制**：每个 `image / text / rawImage` 建一
   （`ConstantPixelSize` / `ScaleWithScreenSize` + `MatchWidthOrHeight`·`Expand`·`Shrink` / `ConstantPhysicalSize`）、`CanvasGroup`
 - 布局：`RectTransform`（锚点 / 中心点 / `anchoredPosition` / `sizeDelta`）、`HorizontalLayoutGroup` /
   `VerticalLayoutGroup` / `GridLayoutGroup`、`LayoutElement`、`ContentSizeFitter`、`AspectRatioFitter`、富文本
-- 控件：`Image` / `RawImage` / `Text` / `Button` / `Toggle` / `ToggleGroup` / `Slider` / `Scrollbar` / `ScrollRect` / `Dropdown` / `InputField`
+- 控件：`Image` / `RawImage` / `MeshGraphic`（自定义非矩形 UI 网格） / `Text` / `Button` / `Toggle` / `ToggleGroup` / `Slider` / `Scrollbar` / `ScrollRect` / `Dropdown` / `InputField`
 - 交互与效果：`EventSystem` + `GraphicRaycaster`（含多指、`Navigation`）、`Mask` / `RectMask2D`、`Outline` / `Shadow`
 
 ```ts
@@ -1428,6 +1428,43 @@ btn.addComponent(new Button()).onClick.addListener(() => startGame());
 
 - `engine.ugui` 挂在**引擎句柄**上（`ThreeEngineHandle` / `UnityEngineHandle`），不在 `IEngine` 上；
   每帧 `update()` 由引擎内部驱动，不用自己调；
+
+### 自定义非矩形 UI 网格（`MeshGraphic`）
+
+`MeshGraphic` 继承自 `Graphic`，四端统一支持（Web / 微信 / Native C++ / Unity `HaoTSMeshGraphic`），天然兼容 `Mask` / `RectMask2D`、`CanvasGroup` 透明度、自定义 UI 材质与精确三角形命中检测（`raycastMesh = true`）：
+
+```ts
+import { Button, MeshGraphic } from '@haots/core';
+
+// 1. 雷达图 / 正多边形（normalized 坐标空间，自动随 RectTransform 缩放）
+const radar = engine.ugui.create('Radar', canvas);
+radar.transform.sizeDelta.x = 300;
+radar.transform.sizeDelta.y = 300;
+radar.addComponent(new MeshGraphic()).setRegularPolygon(5, {
+  radii: [0.9, 0.7, 0.85, 0.5, 0.95],
+  centerColor: { r: 80, g: 220, b: 255, a: 0.8 },
+  edgeColor: { r: 40, g: 120, b: 255, a: 0.45 },
+});
+
+// 2. 任意凸/凹多边形异形按钮（耳切自动三角化 + 精确三角形点击命中）
+const polyBtn = engine.ugui.create('PolyBtn', canvas);
+polyBtn.transform.sizeDelta.x = 240;
+polyBtn.transform.sizeDelta.y = 180;
+const poly = polyBtn.addComponent(new MeshGraphic());
+poly.sprite = 'res://ui/panel.png'; // 可选：支持图集碎图自动 UV 映射
+poly.setPolygon([
+  { x: 30, y: 0 }, { x: 240, y: 0 }, { x: 210, y: 180 }, { x: 0, y: 180 },
+]);
+polyBtn.addComponent(new Button()).onClick.addListener(() => console.log('hit!'));
+
+// 3. 完全自定义顶点 / 索引 / UV / 顶点色（positions 为节点局部左上原点像素，或设 coordinateSpace: 'normalized'）
+mesh.setMesh({
+  positions: [100, 0, 200, 150, 0, 150],
+  indices: [0, 1, 2],
+  uvs: [0.5, 1, 1, 0, 0, 0],
+  colors: [1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1], // 0..1 RGBA，与 graphic.color 相乘
+});
+```
 - `RectTransform` 的 `anchorMin` / `anchorMax` / `anchoredPosition` / `sizeDelta` / `pivot` 是只读引用，
   改坐标要改它们的字段（`t.anchoredPosition.x = …`），不要整体赋值；
 - 文本测量：Web 用 canvas 真实测量，Unity 用兜底估算（CJK 按全宽、拉丁按 0.55em）——

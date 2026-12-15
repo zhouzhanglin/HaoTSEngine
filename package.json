@@ -1,6 +1,6 @@
 {
   "name": "haotsgame",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "HaoTSGame - 一份 TypeScript 游戏代码，双端运行于 Three.js 与 Unity (Puerts)",
