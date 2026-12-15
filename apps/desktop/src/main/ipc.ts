@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import { loadSettings, saveSettings } from './settings';
 import { startAssetEditor, stopAssetEditor } from './services/asset-editor';
 import { digestDirectory } from './services/digest';
 import {
+  buildAndroidApk,
   buildQuickNativeBundle,
   createExport,
   exportWorkspace,
@@ -56,7 +58,12 @@ async function pipelineTargets(projectId: string, exportIds?: string[]) {
   return {
     project,
     webPublic: exports.some(
-      (item) => item.type === 'web' || item.type === 'weixin' || item.type === 'native' || item.type === 'ios',
+      (item) =>
+        item.type === 'web' ||
+        item.type === 'weixin' ||
+        item.type === 'native' ||
+        item.type === 'ios' ||
+        item.type === 'android',
     )
       ? path.join(project.gameDir, 'public')
       : undefined,
@@ -175,6 +182,25 @@ export function registerIpcHandlers(getWindow: WindowGetter): void {
     const err = await shell.openPath(xcodeproj);
     if (err) throw new Error(`打开 Xcode 工程失败：${err}`);
   });
+  ipcMain.handle('exports:openAndroidStudio', async (_event, id: unknown, exportId: unknown) => {
+    const projectId = assertProjectId(id);
+    const targetId = assertString(exportId, 'exportId');
+    const project = await projectPaths(projectId);
+    const record = await readProject(projectId);
+    const target = record.exports.find((item) => item.id === targetId);
+    if (!target || target.type !== 'android') throw new Error('Android 导出记录不存在');
+    const dir = exportDirOf(project, target);
+    if (process.platform === 'darwin' && existsSync('/Applications/Android Studio.app')) {
+      const child = spawn('open', ['-a', 'Android Studio', dir], { detached: true, stdio: 'ignore' });
+      child.unref();
+      return;
+    }
+    const err = await shell.openPath(dir);
+    if (err) throw new Error(`打开 Android 工程目录失败：${err}`);
+  });
+  ipcMain.handle('exports:buildAndroidApk', (_event, id: unknown, exportId: unknown) =>
+    buildAndroidApk(assertProjectId(id), assertString(exportId, 'exportId')),
+  );
 
   // ---------------------------------------------------------------- 预览
   ipcMain.handle('preview:start', async (_event, id: unknown) => {

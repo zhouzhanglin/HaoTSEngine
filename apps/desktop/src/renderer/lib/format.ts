@@ -36,6 +36,7 @@ export const TYPE_LABEL: Record<string, string> = {
   unity: 'Unity',
   native: 'Native',
   ios: 'iOS',
+  android: 'Android',
 };
 
 export const TYPE_TONE: Record<string, string> = {
@@ -44,6 +45,7 @@ export const TYPE_TONE: Record<string, string> = {
   unity: 'text-accent-violet border-accent-violet/30 bg-accent-violet/10',
   native: 'text-warn border-warn/30 bg-warn/10',
   ios: 'text-[#60A5FA] border-[#60A5FA]/30 bg-[#60A5FA]/10',
+  android: 'text-[#34D399] border-[#34D399]/30 bg-[#34D399]/10',
 };
 
 export const VARIANT_LABEL: Record<string, string> = {

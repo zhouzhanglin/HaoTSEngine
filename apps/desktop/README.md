@@ -66,6 +66,8 @@ npm run client:dev
     weixin/<工程名>/
     unity/<工程名>/      # 完整 Unity 工程（含 Packages/core + Packages/v8）
     native/<工程名>/     # HaoEngineCpp 原生包（game.js + assets/ + remote/）
+    ios/<工程名>/        # iOS Xcode 工程（HaoGame.xcodeproj + ANGLE Metal + bundle/）
+    android/<工程名>/    # Android Studio Gradle 工程 + 可直接编译生成 <工程名>-debug.apk
   project.json          # 项目元数据 + 导出记录（相对路径）
 ```
 
@@ -98,7 +100,8 @@ npm run client:dev
 | 微信 | `tools/build-weixin.mjs --game-dir … --out …` | `game.js` / `game.json` / `physics/` / `assets/` / `libs/` |
 | Unity | `tools/export-unity-project.mjs` + `pipeline.mjs` + `build-unity.mjs` | 完整工程副本 + 默认场景 `Assets/HaoTS/Scenes/<游戏目录名>.unity`（`HaoTSDriver` 的 bundle 已指向 `haots-<游戏目录名>.js`，并已加入 Build Settings、带 PanelSettings 1080×1920 + Expand）+ `Assets/HaoTS/Resources/haots/*.bytes` |
 | Native (C++) | `tools/build-native.mjs --game-dir … --out …` | `game.js`（已剥离 `three.js` 与 `rapier.wasm`）+ `assets/` + `remote/`，可直接点击「运行」拉起 `HaoEngineCpp` 原生窗口，或拷入 Android / iOS 工程 |
-| iOS (Xcode) | `tools/export-ios-project.mjs --game-dir … --out …` | `<out>/bundle/` + `<out>/xcode/HaoEngineCpp.xcodeproj`（SDL2 + GLES 3.0 + QuickJS 无 JIT + Jolt，打开 Xcode 选 Team 即可真机运行） |
+| iOS (Xcode) | `tools/export-ios-project.mjs --game-dir … --out …` | 预编译模板秒级导出（< 1 秒，无需 CMake）：`<out>/HaoGame.xcodeproj` + `<out>/bundle/` + `Libs/{HaoEngineIOS,EGL,GLESv2}.xcframework`（ANGLE Metal GPU 硬件加速，真机 + 模拟器双端，含 `PrivacyInfo.xcprivacy`、`AppIcon`、iOS 26/27 `UIScene` 与折叠屏/分屏自适应） |
+| Android (Studio) | `tools/export-android-project.mjs --game-dir … --out …` | 预编译免 NDK 模板秒级导出：`<out>/` 完整 Android Studio Gradle 工程（内置 stripped Release 版 `jniLibs/arm64-v8a/libmain.so`、`HaoGameActivity`、SDL2 Java 与 `app/src/main/assets/bundle/`），无需 NDK / CMake，只需 JDK 17 + Android SDK 即可直接「生成 APK」产出 `.apk` |
 
 「同步」（顶部按钮 / 每条记录的按钮）的语义：**资源增量 + 代码重打**。
 
@@ -108,7 +111,9 @@ npm run client:dev
 - **微信**：资源替换 `assets/` + `remote/`；代码重打 `game.js`；`config.json` / `project.config.json` 不动。
 - **Unity**：资源写 `Assets/HaoTS/Resources/haots/`；代码重跑 `build-unity.mjs` 写 bundle；
   不复制工程（省掉约 260MB 的 Puerts 复制），回 Unity 后触发一次刷新。
-- **Native (C++)**：资源同步 `assets/` + `remote/`（含中文字体）；代码重打 `game.js`，导出页和预览页均可一键拉起 `hao_runner` 原生窗口运行。
+- **Native (C++)**：资源同步 `assets/` + `remote/`（含中文字体）；代码重打 `game.js`，导出页和预览页均可一键拉起 `hao_runner` 原生窗口运行。自定义 Shader 直接复用 Three.js 端 GLSL，运行时由 C++ 自动转译适配 Desktop（GL 3.3）/ iOS（ANGLE Metal）/ Android（GLES 3.0）。
+- **iOS (Xcode)**：增量同步只更新 `<out>/bundle/`，不覆盖 `HaoGame.xcodeproj` 与签名配置；点击「Xcode 打开」直接拉起 `HaoGame.xcodeproj`（真机与模拟器均走 Metal GPU 加速）。
+- **Android (Studio)**：内置预编译 Release 版 `libmain.so`（`arm64-v8a`），导出和直接「生成 APK」均**无需 NDK / CMake / Ninja**；可在设置页指定「JDK 路径（推荐 JDK 17）」「Android SDK 路径」（留空自动探测，NDK 路径仅作可选），增量同步只更新 `<out>/app/src/main/assets/bundle/`。
 
 脚本层对应 `--assets-only`（只资源）与 `--code-only`（只代码），客户端「同步」两者都跑。
 

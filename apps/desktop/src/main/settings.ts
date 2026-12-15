@@ -9,8 +9,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultExportRoot: '',
   // 空字符串 = 自动探测内置 native-runner 或同级 HaoEngineCpp/build/hao_runner
   nativeRunnerPath: '',
-  // 空字符串 = 自动向上探测 HaoEngineCpp 源码目录（导出 iOS Xcode 工程用）
+  // 空字符串 = 自动向上探测 HaoEngineCpp 源码目录（导出 iOS / Android 工程用）
   cppEngineDir: '',
+  // 空字符串 = 自动探测 Android NDK / JDK 17 / Android SDK
+  androidNdkPath: '',
+  androidJdkPath: '',
+  androidSdkPath: '',
   digestMode: 'fast',
   concurrency: 4,
   logLimit: 4000,
@@ -29,6 +33,9 @@ function normalize(raw: Partial<AppSettings> | undefined): AppSettings {
     defaultExportRoot: merged.defaultExportRoot || DEFAULT_SETTINGS.defaultExportRoot,
     nativeRunnerPath: typeof merged.nativeRunnerPath === 'string' ? merged.nativeRunnerPath.trim() : '',
     cppEngineDir: typeof merged.cppEngineDir === 'string' ? merged.cppEngineDir.trim() : '',
+    androidNdkPath: typeof merged.androidNdkPath === 'string' ? merged.androidNdkPath.trim() : '',
+    androidJdkPath: typeof merged.androidJdkPath === 'string' ? merged.androidJdkPath.trim() : '',
+    androidSdkPath: typeof merged.androidSdkPath === 'string' ? merged.androidSdkPath.trim() : '',
     digestMode: merged.digestMode === 'sha1' ? 'sha1' : 'fast',
     concurrency: Math.min(16, Math.max(1, Number(merged.concurrency) || 4)),
     logLimit: Math.min(50000, Math.max(500, Number(merged.logLimit) || 4000)),
@@ -42,7 +49,8 @@ function normalize(raw: Partial<AppSettings> | undefined): AppSettings {
       merged.exportTab === 'weixin' ||
       merged.exportTab === 'unity' ||
       merged.exportTab === 'native' ||
-      merged.exportTab === 'ios'
+      merged.exportTab === 'ios' ||
+      merged.exportTab === 'android'
         ? merged.exportTab
         : 'web',
   };

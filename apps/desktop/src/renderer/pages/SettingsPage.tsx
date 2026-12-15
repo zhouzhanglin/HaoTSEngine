@@ -78,6 +78,24 @@ export function SettingsPage({
     if (picked) setForm({ ...form, cppEngineDir: picked });
   }
 
+  async function pickAndroidNdk(): Promise<void> {
+    if (!form) return;
+    const picked = await api.dialog.pickDirectory({ title: '选择 Android NDK 目录', defaultPath: form.androidNdkPath });
+    if (picked) setForm({ ...form, androidNdkPath: picked });
+  }
+
+  async function pickAndroidJdk(): Promise<void> {
+    if (!form) return;
+    const picked = await api.dialog.pickDirectory({ title: '选择 JDK 目录（推荐 JDK 17）', defaultPath: form.androidJdkPath });
+    if (picked) setForm({ ...form, androidJdkPath: picked });
+  }
+
+  async function pickAndroidSdk(): Promise<void> {
+    if (!form) return;
+    const picked = await api.dialog.pickDirectory({ title: '选择 Android SDK 目录', defaultPath: form.androidSdkPath });
+    if (picked) setForm({ ...form, androidSdkPath: picked });
+  }
+
   return (
     <div className="h-full overflow-auto px-8 pb-10 pt-14">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -185,7 +203,7 @@ export function SettingsPage({
               </Field>
               <Field
                 label="HaoEngineCpp 源码目录（可选）"
-                hint="导出 iOS Xcode 工程时使用；留空自动向上探测同级 HaoEngineCpp 目录"
+                hint="导出 iOS / Android 工程时使用；留空自动向上探测同级 HaoEngineCpp 目录"
               >
                 <div className="flex gap-2">
                   <Input
@@ -194,6 +212,51 @@ export function SettingsPage({
                     onChange={(event) => setForm({ ...form, cppEngineDir: event.target.value })}
                   />
                   <Button variant="ghost" icon={<FolderSearch size={13} />} onClick={() => void pickCppEngineDir()}>
+                    选择
+                  </Button>
+                </div>
+              </Field>
+              <Field
+                label="Android NDK 路径（可选）"
+                hint="默认已内置预编译 arm64-v8a 引擎（libmain.so），生成 APK 无需 NDK；仅源码重编 C++ 时使用"
+              >
+                <div className="flex gap-2">
+                  <Input
+                    value={form.androidNdkPath}
+                    placeholder="自动探测 ANDROID_NDK_HOME / SDK NDK"
+                    onChange={(event) => setForm({ ...form, androidNdkPath: event.target.value })}
+                  />
+                  <Button variant="ghost" icon={<FolderSearch size={13} />} onClick={() => void pickAndroidNdk()}>
+                    选择
+                  </Button>
+                </div>
+              </Field>
+              <Field
+                label="JDK 路径（推荐 JDK 17）"
+                hint="Gradle 8.x 编译 APK 需 JDK 17 或 21（例：.../jdk-17.jdk/Contents/Home）；留空自动探测"
+              >
+                <div className="flex gap-2">
+                  <Input
+                    value={form.androidJdkPath}
+                    placeholder="自动探测 JDK 17 / Android Studio JBR"
+                    onChange={(event) => setForm({ ...form, androidJdkPath: event.target.value })}
+                  />
+                  <Button variant="ghost" icon={<FolderSearch size={13} />} onClick={() => void pickAndroidJdk()}>
+                    选择
+                  </Button>
+                </div>
+              </Field>
+              <Field
+                label="Android SDK 路径（可选）"
+                hint="留空自动探测 ANDROID_HOME 或 ~/Library/Android/sdk"
+              >
+                <div className="flex gap-2">
+                  <Input
+                    value={form.androidSdkPath}
+                    placeholder="自动探测 ~/Library/Android/sdk"
+                    onChange={(event) => setForm({ ...form, androidSdkPath: event.target.value })}
+                  />
+                  <Button variant="ghost" icon={<FolderSearch size={13} />} onClick={() => void pickAndroidSdk()}>
                     选择
                   </Button>
                 </div>

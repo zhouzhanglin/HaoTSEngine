@@ -35,6 +35,8 @@ const api: HaotsApi = {
     reveal: (projectId, exportId) => invoke('exports:reveal', projectId, exportId),
     runNative: (projectId, exportId) => invoke('exports:runNative', projectId, exportId),
     openIosXcode: (projectId, exportId) => invoke('exports:openIosXcode', projectId, exportId),
+    openAndroidStudio: (projectId, exportId) => invoke('exports:openAndroidStudio', projectId, exportId),
+    buildAndroidApk: (projectId, exportId) => invoke('exports:buildAndroidApk', projectId, exportId),
   },
   preview: {
     start: (projectId) => invoke('preview:start', projectId),

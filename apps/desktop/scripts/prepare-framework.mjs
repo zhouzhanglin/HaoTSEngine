@@ -157,6 +157,18 @@ async function copyIosTemplate() {
   return 'ios-template';
 }
 
+async function copyAndroidTemplate() {
+  const src = path.resolve(root, '../HaoEngineCpp/platforms/android/android-template');
+  if (!existsSync(path.join(src, 'settings.gradle')) || !existsSync(path.join(src, 'app/build.gradle'))) {
+    return '';
+  }
+  const dest = path.join(outDir, 'android-template');
+  await rm(dest, { recursive: true, force: true });
+  await copyTree(src, dest, { concurrency: 8 });
+  console.log(`[prepare-framework] 已内置 Android 模板：${dest}`);
+  return 'android-template';
+}
+
 async function writeManifest(nativeRunnerRel = '') {
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
   const manifest = {
@@ -180,6 +192,7 @@ async function writeManifest(nativeRunnerRel = '') {
       buildUnity: 'tools/build-unity.mjs',
       buildNative: 'tools/build-native.mjs',
       exportIos: 'tools/export-ios-project.mjs',
+      exportAndroid: 'tools/export-android-project.mjs',
       exportUnity: 'tools/export-unity-project.mjs',
       exportWorkspace: 'tools/export-workspace.mjs',
       dev: 'tools/dev.mjs',
@@ -233,6 +246,7 @@ async function main() {
   if (!skipUnity) await copyUnityTemplates();
   const nativeRunnerRel = await copyNativeRunner();
   await copyIosTemplate();
+  await copyAndroidTemplate();
 
   const manifest = await writeManifest(nativeRunnerRel);
   await verify(manifest);

@@ -14,6 +14,10 @@ export interface NativeHostApi {
   parseGltf(buffer: ArrayBuffer, baseDir?: string): { scene: unknown; animations: unknown[] };
   parseRgbe(buffer: ArrayBuffer): unknown;
   getWindowMetrics(): { width: number; height: number; pixelRatio: number };
+  getSafeArea(): {
+    x: number; y: number; width: number; height: number;
+    top: number; right: number; bottom: number; left: number;
+  };
   drainInputEvents(): Array<{
     kind: number;
     code?: string;

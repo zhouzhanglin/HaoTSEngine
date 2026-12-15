@@ -112,6 +112,32 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
       if (req.deploymentTarget) args.push('--deployment-target', req.deploymentTarget);
       if (settings.cppEngineDir) args.push('--cpp-engine', settings.cppEngineDir);
       await runTask(framework, `导出 iOS Xcode 工程：${name}`, 'export-ios-project.mjs', args);
+    } else if (req.type === 'android') {
+      await runTask(framework, '生成项目资源', 'asset-pipeline/pipeline.mjs', pipelineArgs(project, { webPublic }));
+      const args = [
+        '--game-dir',
+        project.gameDir,
+        '--out',
+        outDir,
+        '--framework',
+        framework,
+        '--name',
+        name,
+      ];
+      if (req.packageId) args.push('--package-id', req.packageId);
+      if (req.minSdk) args.push('--min-sdk', String(req.minSdk));
+      if (req.targetSdk) args.push('--target-sdk', String(req.targetSdk));
+      if (settings.cppEngineDir) args.push('--cpp-engine', settings.cppEngineDir);
+      if (settings.androidNdkPath) args.push('--ndk-dir', settings.androidNdkPath);
+      if (settings.androidJdkPath) args.push('--jdk-dir', settings.androidJdkPath);
+      if (settings.androidSdkPath) args.push('--sdk-dir', settings.androidSdkPath);
+      if (req.buildApk) args.push('--build-apk');
+      await runTask(
+        framework,
+        req.buildApk ? `导出 Android 工程并编译 APK：${name}` : `导出 Android Studio 工程：${name}`,
+        'export-android-project.mjs',
+        args,
+      );
     } else if (req.type === 'unity') {
       // 与框架 build:unity 一致：场景名 = 游戏目录名，bundle 名 = haots-<游戏目录名>.js
       const gameDirName = path.basename(project.gameDir);
@@ -159,6 +185,10 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
     throw error;
   }
 
+  const safeAppName = name.replace(/[^A-Za-z0-9_-]/g, '') || 'HaoGame';
+  const expectedApk = req.type === 'android' && req.buildApk ? path.join(outDir, `${safeAppName}-debug.apk`) : '';
+  const apkPath = expectedApk && existsSync(expectedApk) ? expectedApk : undefined;
+
   const digest = await digestDirectory(project.assetsDir, settings.digestMode);
   const now = new Date().toISOString();
   const record: ExportRecord = {
@@ -176,6 +206,10 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
       appid: req.appid,
       bundleId: req.bundleId,
       deploymentTarget: req.deploymentTarget,
+      packageId: req.packageId,
+      minSdk: req.minSdk,
+      targetSdk: req.targetSdk,
+      apkPath,
     },
   };
   await addExport(projectId, record);
@@ -219,7 +253,12 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
       .filter((item) => item.type === 'unity')
       .map((item) => path.join(exportDirOf(project, item), 'Assets/HaoTS/Resources'));
     const needsWebPublic = pending.some(
-      (item) => item.type === 'web' || item.type === 'weixin' || item.type === 'native' || item.type === 'ios',
+      (item) =>
+        item.type === 'web' ||
+        item.type === 'weixin' ||
+        item.type === 'native' ||
+        item.type === 'ios' ||
+        item.type === 'android',
     );
 
     await runTask(
@@ -267,6 +306,16 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
         ]);
       } else if (item.type === 'ios') {
         await runTask(framework, `更新 iOS 资源：${item.name}`, 'export-ios-project.mjs', [
+          '--game-dir',
+          project.gameDir,
+          '--out',
+          dir,
+          '--framework',
+          framework,
+          '--assets-only',
+        ]);
+      } else if (item.type === 'android') {
+        await runTask(framework, `更新 Android 资源：${item.name}`, 'export-android-project.mjs', [
           '--game-dir',
           project.gameDir,
           '--out',
@@ -343,6 +392,9 @@ async function runCodeSync(
   } else if (item.type === 'ios') {
     const args = ['--game-dir', project.gameDir, '--out', dir, '--framework', framework, '--code-only'];
     await runTask(framework, `更新 iOS 代码：${item.name}`, 'export-ios-project.mjs', args);
+  } else if (item.type === 'android') {
+    const args = ['--game-dir', project.gameDir, '--out', dir, '--framework', framework, '--code-only'];
+    await runTask(framework, `更新 Android 代码：${item.name}`, 'export-android-project.mjs', args);
   } else if (item.type === 'unity') {
     // 与完整导出同一套命名：bundle = haots-<游戏目录名>.js
     const gameDirName = path.basename(project.gameDir);
@@ -379,6 +431,50 @@ export async function buildQuickNativeBundle(projectId: string): Promise<string>
     framework,
   ]);
   return outDir;
+}
+
+/** 为已导出的 Android Studio 工程直接编译 APK */
+export async function buildAndroidApk(
+  projectId: string,
+  exportId: string,
+): Promise<{ task: TaskResult; apkPath?: string }> {
+  const framework = requireFrameworkRoot();
+  const settings = await loadSettings();
+  const project = await projectPaths(projectId);
+  const record = await readProject(projectId);
+  const target = record.exports.find((item) => item.id === exportId);
+  if (!target || target.type !== 'android') throw new Error('Android 导出记录不存在');
+
+  const outDir = exportDirOf(project, target);
+  if (!existsSync(outDir)) throw new Error(`Android 工程目录不存在：${outDir}`);
+
+  const args = [
+    '--out',
+    outDir,
+    '--framework',
+    framework,
+    '--name',
+    target.name,
+    '--build-apk-only',
+  ];
+  if (settings.cppEngineDir) args.push('--cpp-engine', settings.cppEngineDir);
+  if (settings.androidNdkPath) args.push('--ndk-dir', settings.androidNdkPath);
+  if (settings.androidJdkPath) args.push('--jdk-dir', settings.androidJdkPath);
+  if (settings.androidSdkPath) args.push('--sdk-dir', settings.androidSdkPath);
+
+  const task = await runTask(framework, `编译 APK：${target.name}`, 'export-android-project.mjs', args);
+  const safeAppName = target.name.replace(/[^A-Za-z0-9_-]/g, '') || 'HaoGame';
+  const expectedApk = path.join(outDir, `${safeAppName}-debug.apk`);
+  const apkPath = existsSync(expectedApk) ? expectedApk : undefined;
+
+  if (apkPath) {
+    const latest = await readProject(projectId);
+    const updatedExports = latest.exports.map((item) =>
+      item.id === exportId ? { ...item, meta: { ...(item.meta ?? {}), apkPath } } : item,
+    );
+    await writeProject({ ...latest, exports: updatedExports });
+  }
+  return { task, apkPath };
 }
 
 /** 导出完整工作区（框架 + 当前项目），便于备份 / 交接 */

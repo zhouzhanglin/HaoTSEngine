@@ -35,8 +35,10 @@ unity2022-bridge/   Unity 2022 模板工程（2022.3.62f3 + URP 14，C#/shader �
   Assets/HaoTS/     桥接 C# / shader / UI Toolkit / Resources（素材与 JS 包）
 games/<your-game>/  用本框架写的游戏（只依赖 @haots/core）
 tools/
-  build-native.mjs      打包 HaoEngineCpp 原生单文件 JS（game.js + assets/ + remote/）
-  build-unity.mjs       打包 Unity 单文件 JS（默认同时输出到两个工程）
+  build-native.mjs          打包 HaoEngineCpp 原生单文件 JS（game.js + assets/ + remote/）
+  export-ios-project.mjs    极速导出 iOS Xcode 工程（预编译 HaoEngineIOS + ANGLE Metal xcframework）
+  export-android-project.mjs 导出 Android Studio Gradle 工程（内置预编译 libmain.so，无需 NDK 即可直接打包 APK）
+  build-unity.mjs           打包 Unity 单文件 JS（默认同时输出到两个工程）
   sync-unity-src.mjs    把 unity6-bridge 的 Assets/HaoTS 同步到其它模板工程
   verify-unity.mjs      Unity 产物冒烟测试（Mock 桥接，无需 Unity 编辑器）
   hao2d-convert.mjs     Hao2D 运行时数据 → `.hao2d`（Unity batchmode）
@@ -82,7 +84,12 @@ assets/             资产源（只带 UI 字体；游戏素材自己加进 mani
 框架自带的 shader（例如 `HaoTS/Standard`、`HaoTS/Unlit` 以及 Hao2D 自带 shader）是**公共基线**。给某个游戏新增卡通、描边、溶解、扫描线等视觉风格时，必须遵守以下约定：
 
 - **新增样式一律使用独立 shader / 材质预设，不要修改既有 shader**。不要通过给 `HaoTS/Standard` / `HaoTS/Unlit` 加游戏专属分支、写死颜色或追加专用 uniform 来“顺便支持”某个游戏；否则会影响所有游戏，也让两端差异无法追踪。
-- **一个 shader 必须两端都有实现**：Three.js / 微信小游戏一套，Unity 一套。只做 Web 端不算完成。两端应使用同一个稳定的风格名（例如 `ToonRim`），并在验收时对照截图。
+- **一个 shader 必须覆盖全部目标渲染体系**：**Three.js 体系（Web / 微信小游戏 / Native C++）一套**，**Unity 一套**。只做 Web 端不算完成。两端应使用同一个稳定的风格名（例如 `ToonRim`），并在验收时对照截图。
+- **Native（HaoEngineCpp）不需要单独重写一份 Shader**：`@haots/backend-native` 复用 `@haots/backend-three` 与 `THREE.ShaderMaterial`（直连 C++ `globalThis.THREE`）。C++ 的 `GLShaderPreprocessor` 会在运行时把 GLSL 100（`attribute` / `varying` / `texture2D` / `gl_FragColor` 及 `#include <...>`）自动转译为：
+  - **Desktop（macOS / Windows / Linux）** → `#version 330 core`
+  - **iOS（ANGLE → Apple Metal）** → `#version 300 es`（自动注入 `precision highp`），再由 ANGLE 实时编译为 Metal Shader（MSL）运行在 Apple GPU 上
+  - **Android（OpenGL ES 3.0）** → `#version 300 es`（自动注入精度限定符）
+  - 编写自定义 GLSL 时只需遵守标准 GLSL ES 规范（避免桌面 OpenGL 专属扩展，浮点常量写 `1.0` 而非 `1`），一份 shader 即可在 Web / 微信 / Desktop Native / iOS / Android 五端通用。
 - **shader 可以写成文件，也可以在后端代码里动态生成**：
   - three 端可以是独立 `.glsl` / `.ts` 模块，也可以在后端代码里用字符串拼出 `THREE.ShaderMaterial`；
   - Unity 端推荐放 `.shader` / `.mat` 资产，材质参数可以在 C# 运行时创建和配置；也可以用编辑器工具生成 `.shader` 文件，但运行前仍要经过 Unity 编译。Unity 不能在运行时把 shader 源码字符串直接编译成 Shader。
@@ -113,7 +120,7 @@ assets/             资产源（只带 UI 字体；游戏素材自己加进 mani
 
 ### 游戏自己的 shader 放哪里？
 
-- **Three.js / 微信小游戏**：可以放在 `games/<game>/src/web/`（微信入口用 `src/weixin/`）里，作为游戏后端的 shader 模块 / 字符串，随游戏 JS 一起打包。它不属于 `@haots/core`；如果 3D `MeshRenderer` 没有公开的材质 / 风格字段，还需要后端扩展点，光有 shader 字符串不会自动生效。
+- **Three.js / 微信小游戏 / Native (C++)**：可以放在 `games/<game>/src/web/`（微信入口用 `src/weixin/`，Native 可选入口 `src/native/main.ts`）里，作为游戏后端的 shader 模块 / 字符串，随游戏 JS 一起打包。如果自定义材质是在 `packages/backend-three` 或公共模块里注册的，Native 端自动生效；如果是在 `src/web/main.ts` 入口里单独注册的，补一个 `src/native/main.ts` 导入同一份 shader 模块即可，**无需重写 GLSL**。它不属于 `@haots/core`；如果 3D `MeshRenderer` 没有公开的材质 / 风格字段，还需要后端扩展点，光有 shader 字符串不会自动生效。
 - **Unity**：`.shader` 不能写成 `src/unity/main.ts` 里的字符串让 Unity 运行时编译。Unity 只认 `Assets/` 下经过导入的 shader 资产；`src/unity` 只负责“选哪个 shader、传什么参数”的桥接逻辑。
 - **框架仓库没有游戏 shader 的自动复制步骤**：`npm run build:unity` 只把 `src/unity/main.ts` 打成 `Resources/haots/*.bytes`；`npm run sync:unity` 只同步框架仓库里的 `Assets/HaoTS`；`npm run assets` 的资产管线也不处理 `.shader`。所以要么：
   1. 直接放 `<Unity 工程>/Assets/HaoTS/Shaders/`；在框架仓库的模板工程里就是 `unity6-bridge/Assets/HaoTS/Shaders/`，再 `npm run sync:unity`；
@@ -124,7 +131,7 @@ assets/             资产源（只带 UI 字体；游戏素材自己加进 mani
 
 假设要做一个“分段明暗 + 边缘光”的卡通风格，风格名固定为 `ToonRim`，参数为：阴影色、明暗阈值、边缘光颜色与强度。**不要修改** `HaoTS/Standard` 或 `HaoTS/Unlit`。
 
-**1. Three.js / 微信小游戏后端**
+**1. Three.js / 微信小游戏 / Native (C++) 后端**
 
 - 新建独立材质实现，例如 `packages/backend-three/src/materials/toon-rim.ts`，导出 `createToonRimMaterial(params)`，返回自己的 `THREE.ShaderMaterial`；不要改 `createMaterial()` 里现有的 standard / unlit 分支。
 - shader 可以直接写在 `.ts` 文件里动态生成，也可以拆成 `.glsl` 文件。片元逻辑示意：

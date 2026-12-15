@@ -1,4 +1,4 @@
-import { copyFile, cp, lstat, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, cp, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { shell } from 'electron';
@@ -353,11 +353,18 @@ async function copyFrameworkScaffold(project: ProjectPaths): Promise<void> {
   const modulesSource = path.join(framework, 'node_modules');
   const modulesTarget = path.join(project.dir, 'node_modules');
   const modulesInfo = await lstat(modulesTarget).catch(() => null);
-  if (!modulesInfo && existsSync(modulesSource)) {
-    try {
-      await symlink(modulesSource, modulesTarget, process.platform === 'win32' ? 'junction' : 'dir');
-    } catch (error) {
-      console.warn(`[projects] node_modules 共享链接失败（不影响客户端构建）：${(error as Error).message}`);
+  if (existsSync(modulesSource)) {
+    const needRelink =
+      !modulesInfo ||
+      (modulesInfo.isSymbolicLink() &&
+        path.resolve(project.dir, await readlink(modulesTarget).catch(() => '')) !== path.resolve(modulesSource));
+    if (needRelink) {
+      try {
+        if (modulesInfo) await rm(modulesTarget, { force: true });
+        await symlink(modulesSource, modulesTarget, process.platform === 'win32' ? 'junction' : 'dir');
+      } catch (error) {
+        console.warn(`[projects] node_modules 共享链接失败（不影响客户端构建）：${(error as Error).message}`);
+      }
     }
   }
 

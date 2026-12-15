@@ -18,7 +18,8 @@
 | `games/__SLUG__/src/web/main.ts` | 浏览器入口，可改引擎参数 |
 | `games/__SLUG__/src/unity/main.ts` | Unity 入口，必须保留四个全局函数名 |
 | `games/__SLUG__/src/weixin/main.ts` | 微信入口 |
-| `games/__SLUG__/src/web/shaders/**`、`games/__SLUG__/src/weixin/shaders/**` | Three / 微信 shader 模块 |
+| `games/__SLUG__/src/native/main.ts` | Native (C++ / iOS / Android) 可选入口；缺省时由 `build-native.mjs` 自动合成，若入口层注册了自定义 shader/材质则建此文件复用 `src/web/shaders/**` |
+| `games/__SLUG__/src/web/shaders/**`、`games/__SLUG__/src/weixin/shaders/**` | Three / 微信 / Native 共用 GLSL shader 模块（Native 自动转译适配 Desktop GL3.3 / iOS ANGLE Metal / Android GLES3） |
 | `games/__SLUG__/unity/Shaders/**` | Unity shader 源文件（导出后复制到 Unity 工程） |
 | `games/__SLUG__/index.html` | 页面标题 / 容器样式 / 启动 loading 壳（可整块替换，保留 `HAOTS:STARTUP` 标记） |
 | `games/__SLUG__/package.json` | 只加依赖；`name` 保持 `@haots/example-__SLUG__` |
@@ -34,19 +35,20 @@
 ## 2. 硬性禁止
 
 1. **禁止**在 `games/__SLUG__/src/game.ts` 里 `import 'three'` 或任何 `@haots/backend-*`。
-   后端引用只允许出现在 `src/web/main.ts`、`src/unity/main.ts`、`src/weixin/main.ts`。
+   后端引用只允许出现在 `src/web/main.ts`、`src/unity/main.ts`、`src/weixin/main.ts`、`src/native/main.ts`。
 2. **禁止**使用 `THREE.Vector3` / `THREE.Quaternion` / `THREE.Matrix4`；
    用 `import { Vec3, Quat, Mat4 } from '@haots/core'`。
 3. **禁止**自己拼资源 URL（`/assets/...`、`${base}/...`）；只写 `res://...`。
 4. **禁止**在 `@haots/core` 层使用 `window` / `document` / `localStorage` /
-   `sessionStorage` / `indexedDB`（Unity 与微信端没有这些全局）。
+   `sessionStorage` / `indexedDB`（Unity、微信与 Native 端没有完整 DOM 全局）。
    存档用 `engine.storage`，输入用 `engine.input`，音频用 `engine.audio`。
 5. **禁止**在游戏逻辑里判断「当前是不是 Unity/微信」；能力差异用
    `scene.capabilities.*` / `engine.physics.kind` 判断，或放到入口层。
 6. **禁止**手写 `packages/` 里的引擎实现来「临时绕过」API 缺失；需要新能力应改框架仓库。
 7. **禁止**用固定屏幕像素做 UI 定位（见第 4 节），也禁止用「每帧 × 每节点」的方式调平台接口。
 8. **禁止**修改框架自带 shader（`HaoTS/Standard` / `HaoTS/Unlit`），或往里面加游戏专属分支 / uniform。
-   新增视觉样式必须使用独立 shader，并同时实现 Three / 微信与 Unity 两版；只做单端不算完成。
+   新增视觉样式必须使用独立 shader，并同时实现 Three（Web / 微信 / Native 共用）与 Unity 两版；只做单端不算完成。
+   写 Three/Native GLSL 时遵守标准 GLSL ES 规范（浮点常量写 `1.0` 而非 `1`，不用桌面专属扩展），即可通过 C++ 预处理器同时支持 Desktop、iOS（ANGLE Metal）与 Android（GLES 3.0）。
 9. **禁止**把 Unity shader 只写成 `src/unity/main.ts` 里的字符串。Unity 只认 `Assets/` 下经过导入的
    `.shader` 资产；源文件放 `games/__SLUG__/unity/Shaders/`，导出后复制到 Unity 工程。
    运行时用 `Shader.Find` 时，还要把 shader 加入 Always Included Shaders。

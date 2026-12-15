@@ -1,6 +1,6 @@
 /** 主进程 / preload / 渲染进程共用的数据契约。 */
 
-export type ExportType = 'web' | 'weixin' | 'unity' | 'native' | 'ios';
+export type ExportType = 'web' | 'weixin' | 'unity' | 'native' | 'ios' | 'android';
 export type UnityVariant = 'unity2022' | 'unity6';
 export type DigestMode = 'fast' | 'sha1';
 export type LogStream = 'stdout' | 'stderr' | 'system';
@@ -16,7 +16,18 @@ export interface ExportRecord {
   createdAt: string;
   lastAssetSyncAt?: string;
   assetDigest?: string;
-  meta?: { base?: string; cdn?: string; appid?: string; bytes?: string; bundleId?: string; deploymentTarget?: string };
+  meta?: {
+    base?: string;
+    cdn?: string;
+    appid?: string;
+    bytes?: string;
+    bundleId?: string;
+    deploymentTarget?: string;
+    packageId?: string;
+    minSdk?: number;
+    targetSdk?: number;
+    apkPath?: string;
+  };
 }
 
 export interface ProjectRecord {
@@ -65,8 +76,14 @@ export interface AppSettings {
   defaultExportRoot: string;
   /** 自定义 HaoEngineCpp hao_runner 路径；留空自动探测内置或同级目录 */
   nativeRunnerPath: string;
-  /** 自定义 HaoEngineCpp 源码目录（导出 iOS Xcode 工程用）；留空自动向上探测 */
+  /** 自定义 HaoEngineCpp 源码目录（导出 iOS / Android 工程用）；留空自动向上探测 */
   cppEngineDir: string;
+  /** Android NDK 路径；留空自动探测 ANDROID_NDK_HOME 或 SDK/ndk */
+  androidNdkPath: string;
+  /** JDK 路径（推荐 JDK 17）；留空自动探测 JDK 17 / Android Studio JBR */
+  androidJdkPath: string;
+  /** Android SDK 路径（可选）；留空自动探测 ANDROID_HOME 或 ~/Library/Android/sdk */
+  androidSdkPath: string;
   digestMode: DigestMode;
   concurrency: number;
   logLimit: number;
@@ -117,6 +134,11 @@ export interface CreateExportReq {
   /** iOS 导出配置 */
   bundleId?: string;
   deploymentTarget?: string;
+  /** Android 导出配置 */
+  packageId?: string;
+  minSdk?: number;
+  targetSdk?: number;
+  buildApk?: boolean;
 }
 
 export interface SyncAssetsReq {
@@ -186,6 +208,8 @@ export interface HaotsApi {
     reveal(projectId: string, exportId: string): Promise<void>;
     runNative(projectId: string, exportId: string): Promise<NativeRunInfo>;
     openIosXcode(projectId: string, exportId: string): Promise<void>;
+    openAndroidStudio(projectId: string, exportId: string): Promise<void>;
+    buildAndroidApk(projectId: string, exportId: string): Promise<{ task: TaskResult; apkPath?: string }>;
   };
   preview: {
     start(projectId: string): Promise<PreviewInfo>;

@@ -166,12 +166,25 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
     if (compositeTarget.width !== w || compositeTarget.height !== h) compositeTarget.setSize(w, h);
   };
 
+  let lastWinW = 0;
+  let lastWinH = 0;
+  let lastWinDpr = 0;
   const resize = (): void => {
     const m = host.getWindowMetrics();
-    renderer.setPixelRatio(options.pixelRatio ?? Math.min(Math.max(m.pixelRatio || 1, 1), 3));
+    lastWinW = m.width;
+    lastWinH = m.height;
+    lastWinDpr = m.pixelRatio || 1;
+    renderer.setPixelRatio(options.pixelRatio ?? Math.min(Math.max(lastWinDpr, 1), 2));
     renderer.setSize(m.width, m.height, false);
     syncTargetSizes();
     scene.setAspect(m.width / Math.max(m.height, 1));
+  };
+  const syncWindowResizeIfNeeded = (): void => {
+    const m = host.getWindowMetrics();
+    const dpr = m.pixelRatio || 1;
+    if (m.width !== lastWinW || m.height !== lastWinH || Math.abs(dpr - lastWinDpr) > 0.01) {
+      resize();
+    }
   };
   resize();
   input.onResize = () => resize();
@@ -227,6 +240,7 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
       this.ugui = ugui;
       this.onUpdate((time) => {
         input.poll();
+        syncWindowResizeIfNeeded();
         ugui.setViewport(input.viewport.width || 1080, input.viewport.height || 1920, input.viewport.dpi);
         ugui.update(time);
       });

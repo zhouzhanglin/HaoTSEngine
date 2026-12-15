@@ -18,7 +18,7 @@ Unity 工程与 node_modules 由客户端按需生成/共享。
 
 ```
 packages/                 框架源码（core / backend-three / backend-unity / backend-weixin / backend-native / physics-rapier）
-tools/                    构建与资源工具（asset-pipeline / asset-editor / build-web / build-weixin / build-unity / build-native / dev）
+tools/                    构建与资源工具（asset-pipeline / asset-editor / build-web / build-weixin / build-unity / build-native / export-ios-project / export-android-project / dev）
 docs/FRAMEWORK.md         框架完整文档（随客户端内置框架更新）
 games/__SLUG__/           游戏代码
   src/game.ts             玩法逻辑，三端共用（主要工作区）
@@ -32,7 +32,7 @@ games/__SLUG__/           游戏代码
 assets/                   本项目独立资源
   manifest.json           资源清单（path / source / notes / atlas / remote）
   fonts/                  UI 字体（NotoSansSC Regular/Bold，OFL）
-exports/                  导出的 Web / 微信 / Unity / Native 工程
+exports/                  导出的 Web / 微信 / Unity / Native / iOS / Android 工程
 project.json              项目元数据与导出记录（相对路径）
 AGENTS.md                 给 AI / 协作者的硬性规则
 ```
