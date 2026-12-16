@@ -29,6 +29,8 @@ const MAX_LINES_PER_CHUNK = 400;
  */
 class TaskManager extends EventEmitter {
   private readonly running = new Map<string, RunningTask>();
+  private readonly externalPending = new Map<string, Array<{ stream: LogStream; line: string }>>();
+  private readonly externalTimers = new Map<string, NodeJS.Timeout>();
 
   start(options: StartTaskOptions): Promise<TaskResult> {
     const id = randomUUID();
@@ -78,6 +80,49 @@ class TaskManager extends EventEmitter {
 
   cancelAll(): void {
     for (const task of this.running.values()) task.handle.cancel();
+  }
+
+  /** 供预览 / 原生运行器 / 游戏 console 等非一次性任务向底部「任务日志」推送实时日志 */
+  log(sourceId: string, stream: LogStream, lines: string | string[]): void {
+    const items = Array.isArray(lines) ? lines : [lines];
+    const queue = this.externalPending.get(sourceId) ?? [];
+    for (const line of items) {
+      if (!line) continue;
+      queue.push({ stream, line });
+    }
+    if (queue.length === 0) return;
+    this.externalPending.set(sourceId, queue);
+    if (queue.length >= MAX_LINES_PER_CHUNK) {
+      this.flushExternal(sourceId);
+      return;
+    }
+    if (!this.externalTimers.has(sourceId)) {
+      const timer = setTimeout(() => this.flushExternal(sourceId), FLUSH_MS);
+      timer.unref?.();
+      this.externalTimers.set(sourceId, timer);
+    }
+  }
+
+  private flushExternal(sourceId: string): void {
+    const timer = this.externalTimers.get(sourceId);
+    if (timer) {
+      clearTimeout(timer);
+      this.externalTimers.delete(sourceId);
+    }
+    const pending = this.externalPending.get(sourceId);
+    if (!pending || pending.length === 0) return;
+    this.externalPending.delete(sourceId);
+
+    const grouped = new Map<LogStream, string[]>();
+    for (const item of pending) {
+      const list = grouped.get(item.stream) ?? [];
+      list.push(item.line);
+      grouped.set(item.stream, list);
+    }
+    const at = Date.now();
+    for (const [stream, lines] of grouped) {
+      this.emit('log', { taskId: sourceId, stream, lines, at } satisfies TaskLogChunk);
+    }
   }
 
   onLog(listener: (chunk: TaskLogChunk) => void): () => void {

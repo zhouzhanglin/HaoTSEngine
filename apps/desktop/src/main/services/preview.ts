@@ -2,8 +2,18 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { lstat, readlink, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
+import type { BrowserWindow } from 'electron';
 import type { PreviewInfo } from '../../shared/types';
 import { requireFrameworkRoot } from './framework';
+import { getWebPreviewMemory } from './process-memory';
+import { tasks } from './tasks';
+
+// eslint-disable-next-line no-control-regex
+const ANSI_RE = /\x1b\[[0-9;]*[A-Za-z]/g;
+
+function stripAnsi(text: string): string {
+  return text.replace(ANSI_RE, '');
+}
 
 interface PreviewSession {
   child: ChildProcess;
@@ -66,19 +76,24 @@ export async function startPreview(projectId: string, gameDir: string, startPort
 
   const logs: string[] = [];
   const startedAt = Date.now();
+  tasks.log('preview', 'system', `[vite] 启动本地预览（${path.basename(gameDir)}）…`);
 
   const port = await new Promise<number>((resolve, reject) => {
     let buffer = '';
     const timeout = setTimeout(() => reject(new Error(`预览启动超时（20s）：\n${logs.slice(-20).join('\n')}`)), 20_000);
 
-    const handle = (chunk: Buffer | string) => {
-      const text = String(chunk);
+    const handle = (stream: 'stdout' | 'stderr') => (chunk: Buffer | string) => {
+      const text = stripAnsi(String(chunk));
       buffer += text;
+      const lines: string[] = [];
       for (const line of text.split(/\r?\n/)) {
-        if (!line.trim()) continue;
-        logs.push(line);
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        logs.push(trimmed);
         if (logs.length > 400) logs.splice(0, logs.length - 400);
+        lines.push(`[vite] ${trimmed}`);
       }
+      if (lines.length > 0) tasks.log('preview', stream, lines);
       const match = buffer.match(/https?:\/\/(?:localhost|127\.0\.0\.1):(\d+)/);
       if (match) {
         clearTimeout(timeout);
@@ -86,10 +101,11 @@ export async function startPreview(projectId: string, gameDir: string, startPort
       }
     };
 
-    child.stdout?.on('data', handle);
-    child.stderr?.on('data', handle);
+    child.stdout?.on('data', handle('stdout'));
+    child.stderr?.on('data', handle('stderr'));
     child.on('error', (error) => {
       clearTimeout(timeout);
+      tasks.log('preview', 'stderr', `[vite] 启动出错：${error.message}`);
       reject(error);
     });
     child.on('exit', (code) => {
@@ -106,8 +122,10 @@ export async function startPreview(projectId: string, gameDir: string, startPort
     logs,
     startedAt,
   };
+  tasks.log('preview', 'system', `[vite] 预览已就绪：${session.url}（PID ${child.pid ?? '—'}）`);
 
-  child.on('exit', () => {
+  child.on('exit', (code, signal) => {
+    tasks.log('preview', 'system', `[vite] 预览服务器已停止（code=${code ?? 'null'}, signal=${signal ?? 'null'}）`);
     if (session?.child === child) session = null;
   });
 
@@ -127,13 +145,22 @@ export function stopPreview(): void {
   }
 }
 
-export function previewState(): PreviewInfo | null {
+/** 当前运行中的 Web 预览端口（用于过滤 iframe console 日志来源） */
+export function activePreviewPort(): number | null {
+  return session ? session.port : null;
+}
+
+export async function previewState(win?: BrowserWindow | null): Promise<PreviewInfo | null> {
   if (!session) return null;
+  const current = session;
+  const memory = await getWebPreviewMemory(win ?? null, current.url, current.child.pid);
+  if (session !== current) return null;
   return {
-    url: session.url,
-    port: session.port,
-    projectId: session.projectId,
-    pid: session.child.pid,
-    logs: session.logs,
+    url: current.url,
+    port: current.port,
+    projectId: current.projectId,
+    pid: current.child.pid,
+    logs: current.logs,
+    memory,
   };
 }

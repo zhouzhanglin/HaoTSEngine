@@ -151,6 +151,19 @@ export interface ExportRunResult {
   record?: ExportRecord;
 }
 
+export interface PreviewMemoryStats {
+  /** Web 游戏 iframe 内的 JS 堆已用内存（字节） */
+  jsHeapUsedBytes?: number;
+  /** Web 游戏 iframe 内的 JS 堆总分配内存（字节） */
+  jsHeapTotalBytes?: number;
+  /** 预览渲染进程物理工作集内存（字节） */
+  rendererWorkingSetBytes?: number;
+  /** GPU 进程物理工作集内存（字节，反映 WebGL 纹理/显存变化） */
+  gpuWorkingSetBytes?: number;
+  /** Vite 开发服务器子进程 RSS（字节） */
+  serverRssBytes?: number;
+}
+
 export interface PreviewInfo {
   url: string;
   port: number;
@@ -158,6 +171,8 @@ export interface PreviewInfo {
   pid?: number;
   /** 最近的 dev server 输出（最多 400 行） */
   logs?: string[];
+  /** 实时内存统计 */
+  memory?: PreviewMemoryStats;
 }
 
 export interface NativeRunInfo {
@@ -167,6 +182,8 @@ export interface NativeRunInfo {
   runnerPath: string;
   pid?: number;
   logs?: string[];
+  /** hao_runner 进程真实物理内存 RSS（字节） */
+  memoryRssBytes?: number;
 }
 
 export interface AssetEditorInfo {

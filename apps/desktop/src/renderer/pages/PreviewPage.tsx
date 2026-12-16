@@ -268,7 +268,18 @@ export function PreviewPage({ projectId }: { projectId: string }): JSX.Element {
             <Row label="Web 预览" value={info ? '运行中' : '未启动'} ok={Boolean(info)} />
             <Row label="端口" value={info ? String(info.port) : '—'} />
             <Row label="PID" value={info?.pid ? String(info.pid) : '—'} />
+            <Row
+              label="游戏 JS 堆"
+              value={formatHeap(info?.memory?.jsHeapUsedBytes, info?.memory?.jsHeapTotalBytes)}
+              mono
+            />
+            <Row
+              label="渲染 / GPU 内存"
+              value={formatPairMemory(info?.memory?.rendererWorkingSetBytes, info?.memory?.gpuWorkingSetBytes)}
+              mono
+            />
             <Row label="Native 窗口" value={nativeInfo ? `运行中 (${nativeInfo.pid ?? '—'})` : '未启动'} ok={Boolean(nativeInfo)} />
+            <Row label="Native 内存" value={formatBytes(nativeInfo?.memoryRssBytes)} mono />
             <Row label="地址" value={info?.url ?? '—'} mono />
           </Card>
 
@@ -299,6 +310,25 @@ export function PreviewPage({ projectId }: { projectId: string }): JSX.Element {
       </div>
     </div>
   );
+}
+
+function formatBytes(bytes?: number): string {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return '—';
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
+  return `${mb.toFixed(1)} MB`;
+}
+
+function formatHeap(used?: number, total?: number): string {
+  if (!used || !Number.isFinite(used) || used <= 0) return '—';
+  const usedStr = formatBytes(used);
+  if (!total || !Number.isFinite(total) || total <= 0) return usedStr;
+  return `${usedStr} / ${formatBytes(total)}`;
+}
+
+function formatPairMemory(rendererBytes?: number, gpuBytes?: number): string {
+  if (!rendererBytes && !gpuBytes) return '—';
+  return `${formatBytes(rendererBytes)} / ${formatBytes(gpuBytes)}`;
 }
 
 function Row({ label, value, ok, mono }: { label: string; value: string; ok?: boolean; mono?: boolean }): JSX.Element {

@@ -4,6 +4,8 @@ import path from 'node:path';
 import type { NativeRunInfo } from '../../shared/types';
 import { loadSettings } from '../settings';
 import { resolveNativeRunnerPath } from './framework';
+import { getProcessRssBytes } from './process-memory';
+import { tasks } from './tasks';
 
 interface NativeSession {
   child: ChildProcess;
@@ -48,17 +50,23 @@ export async function startNativeRunner(options: StartNativeOptions): Promise<Na
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
-  const logs: string[] = [`[native] $ ${runnerPath} ${args.join(' ')}`];
-  const pushText = (chunk: Buffer | string) => {
+  const startCmd = `[native] $ ${runnerPath} ${args.join(' ')}`;
+  const logs: string[] = [startCmd];
+  tasks.log('native', 'system', startCmd);
+
+  const pushText = (stream: 'stdout' | 'stderr') => (chunk: Buffer | string) => {
+    const forwarded: string[] = [];
     for (const line of String(chunk).split(/\r?\n/)) {
       if (!line.trim()) continue;
       logs.push(line);
       if (logs.length > 400) logs.splice(0, logs.length - 400);
+      forwarded.push(`[native] ${line}`);
     }
+    if (forwarded.length > 0) tasks.log('native', stream, forwarded);
   };
 
-  child.stdout?.on('data', pushText);
-  child.stderr?.on('data', pushText);
+  child.stdout?.on('data', pushText('stdout'));
+  child.stderr?.on('data', pushText('stderr'));
 
   const current: NativeSession = {
     child,
@@ -72,7 +80,9 @@ export async function startNativeRunner(options: StartNativeOptions): Promise<Na
   session = current;
 
   child.on('exit', (code, signal) => {
-    logs.push(`[native] 进程退出（code=${code ?? 'null'}, signal=${signal ?? 'null'}）`);
+    const exitMsg = `[native] 进程退出（code=${code ?? 'null'}, signal=${signal ?? 'null'}）`;
+    logs.push(exitMsg);
+    tasks.log('native', code && code !== 0 ? 'stderr' : 'system', exitMsg);
     if (session?.child === child) session = null;
   });
 
@@ -97,6 +107,7 @@ export async function startNativeRunner(options: StartNativeOptions): Promise<Na
     timer.unref?.();
   });
 
+  const memoryRssBytes = await getProcessRssBytes(child.pid);
   return {
     projectId: current.projectId,
     exportId: current.exportId,
@@ -104,6 +115,7 @@ export async function startNativeRunner(options: StartNativeOptions): Promise<Na
     runnerPath: current.runnerPath,
     pid: child.pid,
     logs: current.logs,
+    memoryRssBytes,
   };
 }
 
@@ -120,14 +132,18 @@ export function stopNativeRunner(): void {
   }
 }
 
-export function nativeRunnerState(): NativeRunInfo | null {
+export async function nativeRunnerState(): Promise<NativeRunInfo | null> {
   if (!session) return null;
+  const current = session;
+  const memoryRssBytes = await getProcessRssBytes(current.child.pid);
+  if (session !== current) return null;
   return {
-    projectId: session.projectId,
-    exportId: session.exportId,
-    bundleDir: session.bundleDir,
-    runnerPath: session.runnerPath,
-    pid: session.child.pid,
-    logs: session.logs,
+    projectId: current.projectId,
+    exportId: current.exportId,
+    bundleDir: current.bundleDir,
+    runnerPath: current.runnerPath,
+    pid: current.child.pid,
+    logs: current.logs,
+    memoryRssBytes,
   };
 }

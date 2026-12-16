@@ -53,7 +53,9 @@ export function TaskDrawer({
             {running.length > 1 ? ` +${running.length - 1}` : ''}
           </span>
         ) : (
-          <span className="text-[11px] text-[#5C6B7A]">空闲</span>
+          <span className="text-[11px] text-[#5C6B7A]">
+            {entries.length > 0 ? `${entries.length} 行日志` : '空闲'}
+          </span>
         )}
 
         {errors > 0 ? <span className="text-[11px] text-danger">{errors} 行错误</span> : null}
@@ -87,7 +89,7 @@ export function TaskDrawer({
           }}
         >
           {entries.length === 0 ? (
-            <div className="py-8 text-center text-[#5C6B7A]">导出、预览与资源管线的输出会实时显示在这里</div>
+            <div className="py-8 text-center text-[#5C6B7A]">导出、资源管线、Web / Native 游戏预览日志会实时显示在这里</div>
           ) : (
             entries.map((entry) => (
               <div key={entry.key} className="flex gap-3">

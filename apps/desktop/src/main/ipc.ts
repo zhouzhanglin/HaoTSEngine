@@ -209,7 +209,7 @@ export function registerIpcHandlers(getWindow: WindowGetter): void {
     return startPreview(projectId, project.gameDir);
   });
   ipcMain.handle('preview:stop', () => stopPreview());
-  ipcMain.handle('preview:state', () => previewState());
+  ipcMain.handle('preview:state', () => previewState(getWindow()));
   ipcMain.handle(
     'preview:startNative',
     async (_event, id: unknown, options?: { width?: number; height?: number }) => {

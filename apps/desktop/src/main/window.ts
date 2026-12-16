@@ -1,5 +1,7 @@
 import { app, BrowserWindow, shell } from 'electron';
 import path from 'node:path';
+import { activePreviewPort } from './services/preview';
+import { tasks } from './services/tasks';
 
 const isDev = !app.isPackaged;
 
@@ -24,6 +26,33 @@ export function createMainWindow(): BrowserWindow {
   });
 
   window.once('ready-to-show', () => window.show());
+
+  // 转发预览 iframe 内游戏运行的 console.log / warn / error 到底部「任务日志」
+  window.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    const port = activePreviewPort();
+    if (!port) return;
+    const isFromPreview =
+      sourceId.startsWith(`http://127.0.0.1:${port}/`) ||
+      sourceId.startsWith(`http://localhost:${port}/`) ||
+      sourceId === `http://127.0.0.1:${port}` ||
+      sourceId === `http://localhost:${port}`;
+    if (!isFromPreview) return;
+
+    const stream = level >= 3 ? 'stderr' : 'stdout';
+    const tag = level >= 3 ? '[game:error]' : level === 2 ? '[game:warn]' : '[game]';
+    let loc = '';
+    if (level >= 2 && sourceId) {
+      try {
+        const pathname = new URL(sourceId).pathname.replace(/^\/+/, '');
+        if (pathname) loc = ` (${pathname}:${line})`;
+      } catch {
+        // ignore
+      }
+    }
+    const text = String(message ?? '').trim();
+    if (!text) return;
+    tasks.log('game', stream, `${tag} ${text}${loc}`);
+  });
 
   // 外链一律交给系统浏览器，不在应用内开新窗口
   window.webContents.setWindowOpenHandler(({ url }) => {

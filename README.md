@@ -1024,6 +1024,11 @@ await engine.assets.preloadByTag?.('audio');
 ```
 
 - 失败不抛错（返回统计），正式加载时还会再试；
+- 并发默认 4，避免小游戏 `wx.downloadFile` 一次打满；
+- 清单只在启动时读一次（`assets/remote.json`），查表 O(1)，不进每帧热路径；
+- **Hao2D 也支持**：`assets/hao2d/` 被设为远程时，项目目录下的 `*_ske.json` / `*_atlas.json` / 图集页 PNG
+  全部按文件走 CDN（`res://hao2d/<项目>/<骨架>` 的加载路径不变），Unity 侧仍保留本地副本；
+- Unity 端本次不接入：远程目录在 Unity 侧仍按本地资源导出（行为不变）。
 
 ### 资产引用计数、不卸载（`persistent`）与切场景手动卸载
 
@@ -1043,15 +1048,14 @@ const report = await engine.assets.unloadUnused?.();
 // report: { unloaded: string[], keptPersistent: string[], keptInUse: string[] }
 ```
 
-- `engine.assets.unloadUnused()` 会卸载所有 **引用计数 ≤ 0 且非 `persistent`** 的纹理、音频、模型、原始字节以及未被任何活跃 UGUI Image 引用的静态图集页（微信端还会触发 `wx.triggerGC()`，Unity 端调用 `Resources.UnloadUnusedAssets()`）。
+- `engine.assets.unloadUnused()` 会一次卸载所有 **引用计数 ≤ 0 且非 `persistent`** 的资产，包括：
+  - 通过 `engine.assets` 加载的纹理、音频、模型与原始字节；
+  - 未被任何活跃 UGUI 节点（`Image` / `RawImage` / `MeshGraphic`）引用的**独立贴图**与**静态图集页**；
+  - 未被任何活跃 3D 场景材质/粒子引用的**场景贴图与平铺克隆贴图**；
+  - 微信端还会触发 `wx.triggerGC()`，Unity 端调用 `Resources.UnloadUnusedAssets()`。
 - 如需在运行时动态控制常驻或查询引用计数，可使用：
   - `engine.assets.isPersistent?.(path)` / `engine.assets.setPersistent?.(path, boolean)`
   - `engine.assets.getRefCount?.(path)` / `engine.assets.release?.(path)`
-- 并发默认 4，避免小游戏 `wx.downloadFile` 一次打满；
-- 清单只在启动时读一次（`assets/remote.json`），查表 O(1)，不进每帧热路径；
-- **Hao2D 也支持**：`assets/hao2d/` 被设为远程时，项目目录下的 `*_ske.json` / `*_atlas.json` / 图集页 PNG
-  全部按文件走 CDN（`res://hao2d/<项目>/<骨架>` 的加载路径不变），Unity 侧仍保留本地副本；
-- Unity 端本次不接入：远程目录在 Unity 侧仍按本地资源导出（行为不变）。
 
 ### 资源 URL 约定（强制）
 
