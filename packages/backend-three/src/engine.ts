@@ -174,11 +174,15 @@ export function createThreeEngine(options: ThreeEngineOptions = {}): ThreeEngine
       }
       return (await assets.loadTexture(path)).native as THREE.Texture;
     },
+    releaseTexture: (path) => {
+      if (!path.startsWith('rt://')) assets.release(path);
+    },
     screenScale: () => uiRenderer.uiScale,
     // 图集 / 九宫格元数据：与 Unity 端 Resources/haots/atlas 同源（atlas.json + slices.json）
     spriteAtlas: new SpriteAtlasIndex(),
   });
   assets.registerUnloadHook(() => uguiRenderer.unloadUnusedTextures((p) => assets.isPersistent(p)));
+  assets.registerUnloadHook(() => scene.unloadUnusedTextures((p) => assets.isPersistent(p)));
   const ugui = new UGUIRoot(uguiRenderer, {
     input,
     textMeasurer: new CanvasTextMeasurer(),
@@ -386,7 +390,7 @@ export function createThreeEngine(options: ThreeEngineOptions = {}): ThreeEngine
       input.dispose();
       ugui.dispose();
       uiRenderer.dispose();
-      scene.disposeEnvironment();
+      scene.dispose();
       tonemapQuad.geometry.dispose();
       tonemapMaterial.dispose();
       presentQuad.geometry.dispose();
@@ -394,7 +398,6 @@ export function createThreeEngine(options: ThreeEngineOptions = {}): ThreeEngine
       sceneTarget.dispose();
       compositeTarget.dispose();
       renderer.dispose();
-      scene.root.clear();
     },
   };
 

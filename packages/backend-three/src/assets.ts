@@ -103,6 +103,15 @@ export class ThreeAssets implements IAssetManager {
     const keptPersistent: string[] = [];
     const keptInUse: string[] = [];
 
+    // 先执行外部卸载钩子（例如 UGUI 释放未使用的独立贴图引用计数与静态图集页、
+    // ThreeScene 释放未被引用的 3D 贴图），确保紧随其后的 cache 扫描能一次卸干净。
+    for (const hook of this.extraUnloadHooks) {
+      const sub = hook();
+      unloaded.push(...sub.unloaded);
+      keptPersistent.push(...sub.keptPersistent);
+      keptInUse.push(...sub.keptInUse);
+    }
+
     for (const [key, entry] of [...this.cache.entries()]) {
       if (this.isPersistent(entry.path)) {
         keptPersistent.push(entry.path);
@@ -119,13 +128,6 @@ export class ThreeAssets implements IAssetManager {
       }
       this.cache.delete(key);
       unloaded.push(entry.path);
-    }
-
-    for (const hook of this.extraUnloadHooks) {
-      const sub = hook();
-      unloaded.push(...sub.unloaded);
-      keptPersistent.push(...sub.keptPersistent);
-      keptInUse.push(...sub.keptInUse);
     }
 
     // 微信小游戏环境：释放显存后温和提示引擎回收 JS 内存

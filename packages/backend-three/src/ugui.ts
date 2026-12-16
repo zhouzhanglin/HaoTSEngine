@@ -67,6 +67,11 @@ export interface ThreeUGUIRendererOptions {
   /** sprite 加载器（engine 里接 ThreeAssets.loadTexture）；不传则 Image 只画纯色块 */
   loadTexture?: (path: string) => Promise<THREE.Texture>;
   /**
+   * 释放由 `loadTexture` 加载的独立贴图引用计数（engine 里接 ThreeAssets.release）。
+   * 卸载未使用的独立贴图及渲染器销毁时调用，与 `loadTexture` 严格 1:1 配对。
+   */
+  releaseTexture?: (path: string) => void;
+  /**
    * 图集 / 九宫格元数据（atlas.json + slices.json）。
    * 给了就支持「打图集的碎图」（按子区域取 UV）与图集标注的九宫格；
    * 协议里显式给了 spriteBorder 时以协议为准。
@@ -322,6 +327,9 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
   private readonly records = new Map<number, NodeRecord>();
   private readonly textures = new Map<string, Promise<THREE.Texture>>();
   private readonly resolvedAtlasTextures = new Map<string, THREE.Texture>();
+  /** 通过 options.loadTexture 加载的独立贴图（排除 rt://），供 unloadUnusedTextures 与 dispose 归还引用计数 */
+  private readonly resolvedStandaloneTextures = new Map<string, THREE.Texture>();
+  private disposed = false;
   /**
    * 文本 / 纯色共用的动态图集（材质与 draw call 的大头都在这）。
    * 惰性创建：没有 2D canvas 上下文的环境（SSR / jsdom 单测）自动降级为
@@ -1002,12 +1010,22 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.clear();
     // 主材质跨节点共享，由渲染器统一释放
     for (const material of this.materials.values()) material.dispose();
     this.materials.clear();
+    for (const tex of this.resolvedAtlasTextures.values()) tex.dispose();
+    this.resolvedAtlasTextures.clear();
+    for (const [path, tex] of this.resolvedStandaloneTextures.entries()) {
+      if (this.options.releaseTexture) {
+        this.options.releaseTexture(path);
+      } else {
+        tex.dispose();
+      }
+    }
+    this.resolvedStandaloneTextures.clear();
     this.textures.clear();
-    this.spriteSlots.clear();
     for (const page of this.textAtlasPages) page.dispose();
     this.textAtlasPages.length = 0;
     this.spriteSlots.clear();
@@ -1718,7 +1736,22 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     return allocated;
   }
 
-  /** 卸载当前 UI 树不再引用且非「不卸载（persistent）」的静态图集页贴图 */
+  /** 清理共享材质池中引用到指定贴图的缓存材质，避免卸载后残留死贴图引用 */
+  private evictMaterialsForTexture(texture: THREE.Texture): void {
+    for (const [matKey, mat] of [...this.materials.entries()]) {
+      if (mat.map === texture) {
+        mat.dispose();
+        this.materials.delete(matKey);
+      }
+    }
+  }
+
+  /**
+   * 卸载当前 UI 树不再引用且非「不卸载（persistent）」的贴图：
+   * 1) 静态打包图集页（resolvedAtlasTextures）：直接 dispose 并从缓存移除；
+   * 2) 通过 loadTexture 加载的独立贴图（resolvedStandaloneTextures）：从 UGUI 缓存、
+   *    spriteSlots 与共享材质池移除，并调用 releaseTexture 归还资产管理器引用计数。
+   */
   unloadUnusedTextures(isPersistent: (resPath: string) => boolean): {
     unloaded: string[];
     keptPersistent: string[];
@@ -1729,8 +1762,16 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     const keptInUse: string[] = [];
 
     const activeTextures = new Set<THREE.Texture>();
+    const activeSpritePaths = new Set<string>();
     for (const rec of this.records.values()) {
       if (rec.material?.map) activeTextures.add(rec.material.map);
+      if (rec.texture) activeTextures.add(rec.texture);
+      if (rec.spritePath) activeSpritePaths.add(rec.spritePath);
+      if (rec.meshSpritePath) activeSpritePaths.add(rec.meshSpritePath);
+      if (rec.meshTexturePath) activeSpritePaths.add(rec.meshTexturePath);
+      for (const eff of rec.effectRecords) {
+        if (eff.material.map) activeTextures.add(eff.material.map);
+      }
     }
 
     for (const [key, tex] of [...this.resolvedAtlasTextures.entries()]) {
@@ -1746,10 +1787,37 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
         keptInUse.push(resPath);
         continue;
       }
+      this.evictMaterialsForTexture(tex);
       tex.dispose();
       this.resolvedAtlasTextures.delete(key);
       this.textures.delete(key);
       unloaded.push(resPath);
+    }
+
+    const hasExternalReleaser = typeof this.options.releaseTexture === 'function';
+    for (const [path, tex] of [...this.resolvedStandaloneTextures.entries()]) {
+      const resPath = path.startsWith('res://')
+        ? path
+        : `res://${path.replace(/^\/+/, '')}`;
+      if (isPersistent(resPath)) {
+        if (!hasExternalReleaser) keptPersistent.push(resPath);
+        continue;
+      }
+      if (activeTextures.has(tex) || activeSpritePaths.has(path)) {
+        if (!hasExternalReleaser) keptInUse.push(resPath);
+        continue;
+      }
+      this.evictMaterialsForTexture(tex);
+      this.resolvedStandaloneTextures.delete(path);
+      this.textures.delete(path);
+      this.spriteSlots.delete(path);
+      if (hasExternalReleaser) {
+        // 归还 ThreeAssets 引用计数，由紧随其后的 ThreeAssets.unloadUnused 扫描统一 dispose 与汇报
+        this.options.releaseTexture!(path);
+      } else {
+        tex.dispose();
+        unloaded.push(resPath);
+      }
     }
 
     return { unloaded, keptPersistent, keptInUse };
@@ -1770,10 +1838,17 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
           const load =
             this.options.loadAtlasTexture ??
             ((url) => loadTextureFromUrl(url, { colorSpace: THREE.SRGBColorSpace }));
-          pending = load(atlasImageUrl(entry.image));
+          pending = load(atlasImageUrl(entry.image)).catch((err) => {
+            if (this.textures.get(key) === pending) this.textures.delete(key);
+            throw err;
+          });
           this.textures.set(key, pending);
         }
         const tex = sRGBTexture(await pending);
+        if (this.disposed) {
+          tex.dispose();
+          return null;
+        }
         this.resolvedAtlasTextures.set(key, tex);
         return { texture: tex, entry };
       }
@@ -1783,10 +1858,24 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     if (!loader) return null;
     let pending = this.textures.get(sprite);
     if (!pending) {
-      pending = loader(sprite);
+      pending = loader(sprite).catch((err) => {
+        if (this.textures.get(sprite) === pending) this.textures.delete(sprite);
+        throw err;
+      });
       this.textures.set(sprite, pending);
     }
-    return { texture: sRGBTexture(await pending), entry: null };
+    const tex = sRGBTexture(await pending);
+    if (this.disposed) {
+      if (!sprite.startsWith('rt://')) {
+        if (this.options.releaseTexture) this.options.releaseTexture(sprite);
+        else tex.dispose();
+      }
+      return null;
+    }
+    if (!sprite.startsWith('rt://')) {
+      this.resolvedStandaloneTextures.set(sprite, tex);
+    }
+    return { texture: tex, entry: null };
   }
 
   /** 贴图就绪后确定 UV 窗口 / 九宫格四边（协议没显式给 border 时回落到资产元数据） */

@@ -158,6 +158,10 @@ export class ThreeScene extends SceneBase {
   private readonly hao2dViews = new Map<number, Hao2dState>();
   /** 模型路径 → 动画片段（同一模型被多个实体复用时只解析一次） */
   private readonly modelClips = new Map<string, THREE.AnimationClip[]>();
+  /** 贴图缓存（实例级，避免跨引擎/跨 WebGLContext 泄露，支持切场景卸载与销毁清理） */
+  private readonly textureCache = new Map<string, THREE.Texture>();
+  /** 平铺克隆缓存：同一路径 + 同一平铺次数只克隆一份，四个贴图槽共用 */
+  private readonly repeatTextureCache = new Map<string, THREE.Texture>();
   private readonly cameras = new Map<number, CameraState>();
   private readonly cameraOrder: number[] = [];
   /** 需要每帧重算阴影盒的平行光（castShadow 的 directional） */
@@ -219,6 +223,117 @@ export class ThreeScene extends SceneBase {
     this.root.environment = null;
     this.environmentTarget?.dispose();
     this.environmentTarget = null;
+  }
+
+  /**
+   * 卸载当前场景中不再被任何活跃材质/粒子引用且非「不卸载（persistent）」的贴图缓存
+   * （含基础贴图 textureCache 与平铺克隆贴图 repeatTextureCache）。
+   */
+  unloadUnusedTextures(isPersistent: (resPath: string) => boolean): {
+    unloaded: string[];
+    keptPersistent: string[];
+    keptInUse: string[];
+  } {
+    const unloaded: string[] = [];
+    const keptPersistent: string[] = [];
+    const keptInUse: string[] = [];
+
+    const activeTextures = new Set<THREE.Texture>();
+    const collectMaterialTextures = (material: THREE.Material | THREE.Material[] | null | undefined): void => {
+      if (!material) return;
+      if (Array.isArray(material)) {
+        for (const m of material) collectMaterialTextures(m);
+        return;
+      }
+      const m = material as THREE.MeshStandardMaterial & THREE.ShaderMaterial;
+      if (m.map) activeTextures.add(m.map);
+      if (m.normalMap) activeTextures.add(m.normalMap);
+      if (m.aoMap) activeTextures.add(m.aoMap);
+      if (m.roughnessMap) activeTextures.add(m.roughnessMap);
+      if (m.metalnessMap) activeTextures.add(m.metalnessMap);
+      if (m.emissiveMap) activeTextures.add(m.emissiveMap);
+      if (m.alphaMap) activeTextures.add(m.alphaMap);
+      if (m.uniforms) {
+        for (const u of Object.values(m.uniforms)) {
+          if (u?.value instanceof THREE.Texture) activeTextures.add(u.value);
+        }
+      }
+    };
+
+    this.root.traverse((obj) => {
+      const renderable = obj as THREE.Mesh | THREE.Points | THREE.Sprite | THREE.Line;
+      if (renderable.material) collectMaterialTextures(renderable.material);
+    });
+    for (const state of this.particles.values()) {
+      collectMaterialTextures(state.material);
+    }
+
+    const activeBasePaths = new Set<string>();
+    for (const [key, tex] of [...this.repeatTextureCache.entries()]) {
+      const sep = key.lastIndexOf('|');
+      const basePath = sep >= 0 ? key.slice(0, sep) : key;
+      const resPath = normalizeSceneResPath(basePath);
+      if (activeTextures.has(tex)) {
+        activeBasePaths.add(basePath);
+        continue;
+      }
+      if (isPersistent(resPath)) continue;
+      tex.dispose();
+      this.repeatTextureCache.delete(key);
+    }
+
+    for (const [path, tex] of [...this.textureCache.entries()]) {
+      const resPath = normalizeSceneResPath(path);
+      if (isPersistent(resPath)) {
+        keptPersistent.push(resPath);
+        continue;
+      }
+      if (activeTextures.has(tex) || activeBasePaths.has(path)) {
+        keptInUse.push(resPath);
+        continue;
+      }
+      tex.dispose();
+      this.textureCache.delete(path);
+      unloaded.push(resPath);
+    }
+
+    return { unloaded, keptPersistent, keptInUse };
+  }
+
+  /** 彻底销毁场景及其持有的全部 GPU 资源（引擎退出时调用） */
+  dispose(): void {
+    this.disposeEnvironment();
+    for (const id of [...this.cameras.keys()]) {
+      this.disposeRenderTexture(id);
+    }
+    this.cameras.clear();
+    this.cameraOrder.length = 0;
+
+    for (const anim of this.animations.values()) {
+      anim.mixer.stopAllAction();
+      anim.mixer.uncacheRoot(anim.mixer.getRoot());
+    }
+    this.animations.clear();
+
+    for (const id of [...this.hao2dViews.keys()]) {
+      this.destroyHao2d(id);
+    }
+
+    disposeObject3D(this.root);
+    this.root.clear();
+
+    for (const tex of this.repeatTextureCache.values()) tex.dispose();
+    this.repeatTextureCache.clear();
+    for (const tex of this.textureCache.values()) tex.dispose();
+    this.textureCache.clear();
+
+    this.objects.clear();
+    this.meshes.clear();
+    this.lines.clear();
+    this.particles.clear();
+    this.modelClips.clear();
+    this.shadowLights.clear();
+    this.signatures.clear();
   }
 
   get activeCamera(): THREE.Camera {
@@ -710,7 +825,7 @@ export class ThreeScene extends SceneBase {
   }
 
   private createParticleMaterial(component: ParticleSystem): THREE.ShaderMaterial {
-    const texture = component.desc.texture ? getTexture(component.desc.texture) : null;
+    const texture = component.desc.texture ? this.getTexture(component.desc.texture) : null;
     return new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: texture },
@@ -910,7 +1025,7 @@ export class ThreeScene extends SceneBase {
   private attachMesh(entity: Entity, object: THREE.Object3D, renderer: MeshRenderer): void {
     const desc = renderer.desc;
     const geometry = createGeometry(desc);
-    const material = createMaterial(desc);
+    const material = this.createMaterial(desc);
     const mesh = createMeshObject(desc, geometry, material);
     mesh.name = `${entity.name}_mesh`;
     mesh.castShadow = desc.castShadow ?? true;
@@ -1306,7 +1421,7 @@ export class ThreeScene extends SceneBase {
       const old = state.mesh.material;
       if (Array.isArray(old)) old.forEach((m) => m.dispose());
       else old.dispose();
-      state.mesh.material = createMaterial(desc);
+      state.mesh.material = this.createMaterial(desc);
       state.materialSignature = signature;
       return;
     }
@@ -1338,6 +1453,97 @@ export class ThreeScene extends SceneBase {
     out[8] = t.scale.y;
     out[9] = t.scale.z;
     return out;
+  }
+
+  private getTexture(path: string): THREE.Texture | null {
+    const cached = this.textureCache.get(path);
+    if (cached) return cached;
+    // 同步拿纹理、图片异步填充（对齐 TextureLoader.load 的语义）；
+    // 平台实现决定图片从哪来：浏览器 Image / 小游戏 wx.createImage。
+    const texture = createTextureFromUrl(resolveAssetUrl(path), { colorSpace: THREE.SRGBColorSpace });
+    this.textureCache.set(path, texture);
+    return texture;
+  }
+
+  /**
+   * 取贴图并按 `textureRepeat` 平铺。
+   *
+   * 缓存里的纹理是共享的，不能直接改它的 repeat（会污染别的物体），命中平铺时克隆一份；
+   * 克隆本身也要缓存 —— 四个槽位 × 多个物体，每次重建材质都克隆会白吃显存。
+   */
+  private textureFor(
+    path: string | undefined,
+    repeat: { x: number; y: number } | undefined,
+  ): THREE.Texture | null {
+    if (!path) return null;
+
+    const base = this.getTexture(path);
+    if (!base) return null;
+    if (!repeat || (repeat.x === 1 && repeat.y === 1)) return base;
+
+    const key = `${path}|${repeat.x}x${repeat.y}`;
+    const cached = this.repeatTextureCache.get(key);
+    if (cached) return cached;
+
+    const texture = base.clone();
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(repeat.x, repeat.y);
+    texture.needsUpdate = true;
+    this.repeatTextureCache.set(key, texture);
+    return texture;
+  }
+
+  private createMaterial(desc: MeshDesc): THREE.Material {
+    const opacity = desc.opacity ?? 1;
+    const blending = desc.blending ?? (opacity < 1 ? 'alpha' : 'opaque');
+    const vertexColors = (desc.customGeometry?.colors?.length ?? 0) > 0;
+    const repeat = desc.textureRepeat;
+    const map = this.textureFor(desc.texture, repeat);
+
+    if (desc.unlit) {
+      // 无光照材质只有 albedo：法线 / ORM / 自发光在 unlit 下没有意义
+      return new THREE.MeshBasicMaterial({
+        color: desc.color ?? 0xffffff,
+        opacity,
+        transparent: blending !== 'opaque',
+        blending: blending === 'additive' ? THREE.AdditiveBlending : THREE.NormalBlending,
+        depthWrite: blending === 'opaque',
+        side: THREE.DoubleSide,
+        map,
+        vertexColors,
+      });
+    }
+
+    // 一张 ORM 图喂三个槽：three 分别取 .r / .g / .b，与 glTF 的打包约定一致
+    const orm = this.textureFor(desc.ormMap, repeat);
+    if (orm) {
+      // aoMap 默认取 uv（channel 0）。显式写一次，避免不同 three 版本的默认值差异
+      orm.channel = 0;
+    }
+
+    const material = new THREE.MeshStandardMaterial({
+      color: desc.color ?? 0xcccccc,
+      opacity,
+      transparent: blending !== 'opaque',
+      vertexColors,
+      metalness: desc.metalness ?? 0,
+      roughness: desc.roughness ?? 0.6,
+      blending: blending === 'additive' ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: blending === 'opaque',
+      // 布料这类薄片要双面，否则背面会被剔掉
+      side: vertexColors ? THREE.DoubleSide : THREE.FrontSide,
+      map,
+      normalMap: this.textureFor(desc.normalMap, repeat),
+      normalScale: new THREE.Vector2(desc.normalScale ?? 1, desc.normalScale ?? 1),
+      aoMap: orm,
+      roughnessMap: orm,
+      metalnessMap: orm,
+      emissive: desc.emissive ?? 0x000000,
+      emissiveMap: this.textureFor(desc.emissiveMap, repeat),
+    });
+
+    return material;
   }
 }
 
@@ -1480,11 +1686,11 @@ function createGeometry(desc: MeshDesc): THREE.BufferGeometry {
   }
 }
 
-/** 贴图缓存：同一 res:// 路径只创建并加载一次 */
-const textureCache = new Map<string, THREE.Texture>();
-/** 平铺克隆缓存：同一路径 + 同一平铺次数只克隆一份，四个贴图槽共用 */
-const repeatTextureCache = new Map<string, THREE.Texture>();
 const _billboardQuat = new THREE.Quaternion();
+
+function normalizeSceneResPath(path: string): string {
+  return path.startsWith('res://') ? path : `res://${path.replace(/^\/+/, '')}`;
+}
 
 /**
  * 粒子 shader：颜色已由 core 按 alpha 预乘，这里只负责把世界尺寸换算成屏幕点大小。
@@ -1512,16 +1718,6 @@ void main() {
   gl_FragColor = vec4(vColor * (uUseMap > 0.5 ? tex.rgb : vec3(1.0)), 1.0);
 }`;
 
-function getTexture(path: string): THREE.Texture | null {
-  const cached = textureCache.get(path);
-  if (cached) return cached;
-  // 同步拿纹理、图片异步填充（对齐 TextureLoader.load 的语义）；
-  // 平台实现决定图片从哪来：浏览器 Image / 小游戏 wx.createImage。
-  const texture = createTextureFromUrl(resolveAssetUrl(path), { colorSpace: THREE.SRGBColorSpace });
-  textureCache.set(path, texture);
-  return texture;
-}
-
 /** 材质重建签名：任一项变化都要换材质 */
 function materialSignature(desc: MeshDesc): string {
   const blending = desc.blending ?? ((desc.opacity ?? 1) < 1 ? 'alpha' : 'opaque');
@@ -1540,87 +1736,6 @@ function materialSignature(desc: MeshDesc): string {
     desc.emissive ?? 0,
     desc.emissiveMap ?? '',
   ].join('|');
-}
-
-/**
- * 取贴图并按 `textureRepeat` 平铺。
- *
- * 缓存里的纹理是共享的，不能直接改它的 repeat（会污染别的物体），命中平铺时克隆一份；
- * 克隆本身也要缓存 —— 四个槽位 × 多个物体，每次重建材质都克隆会白吃显存。
- */
-function textureFor(
-  path: string | undefined,
-  repeat: { x: number; y: number } | undefined,
-): THREE.Texture | null {
-  if (!path) return null;
-
-  const base = getTexture(path);
-  if (!base) return null;
-  if (!repeat || (repeat.x === 1 && repeat.y === 1)) return base;
-
-  const key = `${path}|${repeat.x}x${repeat.y}`;
-  const cached = repeatTextureCache.get(key);
-  if (cached) return cached;
-
-  const texture = base.clone();
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(repeat.x, repeat.y);
-  texture.needsUpdate = true;
-  repeatTextureCache.set(key, texture);
-  return texture;
-}
-
-function createMaterial(desc: MeshDesc): THREE.Material {
-  const opacity = desc.opacity ?? 1;
-  const blending = desc.blending ?? (opacity < 1 ? 'alpha' : 'opaque');
-  const vertexColors = (desc.customGeometry?.colors?.length ?? 0) > 0;
-  const repeat = desc.textureRepeat;
-  const map = textureFor(desc.texture, repeat);
-
-  if (desc.unlit) {
-    // 无光照材质只有 albedo：法线 / ORM / 自发光在 unlit 下没有意义
-    return new THREE.MeshBasicMaterial({
-      color: desc.color ?? 0xffffff,
-      opacity,
-      transparent: blending !== 'opaque',
-      blending: blending === 'additive' ? THREE.AdditiveBlending : THREE.NormalBlending,
-      depthWrite: blending === 'opaque',
-      side: THREE.DoubleSide,
-      map,
-      vertexColors,
-    });
-  }
-
-  // 一张 ORM 图喂三个槽：three 分别取 .r / .g / .b，与 glTF 的打包约定一致
-  const orm = textureFor(desc.ormMap, repeat);
-  if (orm) {
-    // aoMap 默认取 uv（channel 0）。显式写一次，避免不同 three 版本的默认值差异
-    orm.channel = 0;
-  }
-
-  const material = new THREE.MeshStandardMaterial({
-    color: desc.color ?? 0xcccccc,
-    opacity,
-    transparent: blending !== 'opaque',
-    vertexColors,
-    metalness: desc.metalness ?? 0,
-    roughness: desc.roughness ?? 0.6,
-    blending: blending === 'additive' ? THREE.AdditiveBlending : THREE.NormalBlending,
-    depthWrite: blending === 'opaque',
-    // 布料这类薄片要双面，否则背面会被剔掉
-    side: vertexColors ? THREE.DoubleSide : THREE.FrontSide,
-    map,
-    normalMap: textureFor(desc.normalMap, repeat),
-    normalScale: new THREE.Vector2(desc.normalScale ?? 1, desc.normalScale ?? 1),
-    aoMap: orm,
-    roughnessMap: orm,
-    metalnessMap: orm,
-    emissive: desc.emissive ?? 0x000000,
-    emissiveMap: textureFor(desc.emissiveMap, repeat),
-  });
-
-  return material;
 }
 
 /**

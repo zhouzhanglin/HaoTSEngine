@@ -81,10 +81,14 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
       }
       return (await assets.loadTexture(path)).native as THREE.Texture;
     },
+    releaseTexture: (path) => {
+      if (!path.startsWith('rt://')) assets.release(path);
+    },
     screenScale: uiScale,
     spriteAtlas: new SpriteAtlasIndex(),
   });
   assets.registerUnloadHook(() => uguiRenderer.unloadUnusedTextures((p) => assets.isPersistent(p)));
+  assets.registerUnloadHook(() => scene.unloadUnusedTextures((p) => assets.isPersistent(p)));
 
   const ugui = new UGUIRoot(uguiRenderer, {
     input,
@@ -225,11 +229,10 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
       cancelAnimationFrame(rafId);
       input.dispose();
       ugui.dispose();
-      scene.disposeEnvironment();
+      scene.dispose();
       sceneTarget.dispose();
       compositeTarget.dispose();
       renderer.dispose();
-      scene.root.clear();
     },
   };
 
