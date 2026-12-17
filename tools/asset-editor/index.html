@@ -65,8 +65,35 @@
     #status { color: var(--dim); white-space: nowrap; }
     #status.dirty { color: var(--warn); }
     #status.error { color: var(--bad); }
-    .main { flex: 1; display: grid; grid-template-columns: 320px 1fr; min-height: 0; }
-    .sidebar { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+    .main { flex: 1; display: flex; min-height: 0; min-width: 0; }
+    .sidebar { width: 280px; min-width: 180px; max-width: 560px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+    .splitter {
+      width: 5px;
+      flex: none;
+      cursor: col-resize;
+      background: transparent;
+      position: relative;
+      z-index: 4;
+      user-select: none;
+      touch-action: none;
+    }
+    .splitter::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 2px;
+      width: 1px;
+      background: var(--line);
+      transition: background .12s, width .12s, left .12s;
+    }
+    .splitter:hover::before,
+    .splitter.dragging::before {
+      background: var(--accent);
+      width: 3px;
+      left: 1px;
+    }
+    .splitter.hidden { display: none; }
     .search-wrap { padding: 10px; border-bottom: 1px solid var(--line); }
     #list { flex: 1; overflow: auto; padding: 6px; }
     .tree-root {
@@ -147,8 +174,317 @@
     .item .badge.atlas { color: var(--ok); border-color: #3fb95055; }
     .item .badge.remote { color: var(--accent); border-color: #58a6ff55; }
     .item .badge.missing { color: var(--bad); border-color: #f8514955; }
+    .item .badge.ugui { color: #d2a8ff; border-color: #a371f766; background: #a371f71a; }
     .tree-file .name { font-size: 12px; }
-    .detail { overflow: auto; padding: 16px 20px 40px; }
+    .detail { flex: 1; overflow: auto; padding: 16px 20px 40px; min-width: 0; }
+    .detail.ugui-mode { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+
+    /* ---- UGUI 可视化预览 + 右侧属性检查器 ---- */
+    .ugui-workspace { flex: 1; display: flex; min-height: 0; min-width: 0; height: 100%; }
+    .ugui-center { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0a0d12; }
+    .ugui-toolbar {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+      flex-wrap: wrap;
+    }
+    .ugui-tb-btn { padding: 3px 9px; font-size: 11px; }
+    .ugui-sep { width: 1px; height: 16px; background: var(--line); }
+    .ugui-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--dim); cursor: pointer; user-select: none; }
+    .ugui-check input { width: auto; margin: 0; }
+    .ugui-stage-split { flex: 1; display: flex; min-height: 0; min-width: 0; }
+    .ugui-hierarchy {
+      width: 240px;
+      min-width: 150px;
+      max-width: 520px;
+      flex: none;
+      background: var(--panel);
+      overflow: auto;
+      padding-bottom: 16px;
+    }
+    .ugui-hierarchy.hidden { display: none; }
+    .ugui-h-title {
+      font-size: 11px;
+      color: var(--dim);
+      font-weight: 600;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+    .ugui-h-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      font-size: 12px;
+      cursor: pointer;
+      border-left: 2px solid transparent;
+      user-select: none;
+    }
+    .ugui-h-item:hover { background: var(--panel-2); }
+    .ugui-h-item.active { background: #1f6feb28; border-left-color: var(--accent); color: #fff; }
+    .ugui-h-item.dim { opacity: .45; }
+    .ugui-h-icon {
+      width: 18px;
+      height: 18px;
+      line-height: 18px;
+      text-align: center;
+      font-size: 11px;
+      color: var(--dim);
+      border-radius: 4px;
+      flex: none;
+      cursor: pointer;
+    }
+    .ugui-h-icon:hover { background: #58a6ff28; color: var(--accent); }
+    .ugui-h-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ugui-h-key {
+      font-size: 10px;
+      color: #79c0ff;
+      background: #1f6feb22;
+      border-radius: 4px;
+      padding: 0 4px;
+      max-width: 72px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: none;
+    }
+    .ugui-viewport {
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background-image:
+        linear-gradient(45deg, #11161f 25%, transparent 25%),
+        linear-gradient(-45deg, #11161f 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #11161f 75%),
+        linear-gradient(-45deg, transparent 75%, #11161f 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+    .ugui-canvas-frame {
+      position: relative;
+      flex: none;
+      box-shadow: 0 0 0 1px #3b4656, 0 16px 40px #000a;
+      background: #101622;
+      overflow: hidden;
+    }
+    .ugui-canvas-inner { position: relative; user-select: none; }
+    .ugui-node { position: absolute; box-sizing: border-box; cursor: pointer; pointer-events: auto; }
+    .ugui-node.no-raycast { pointer-events: none; }
+    .ugui-node.guide { outline: 1px dashed #58a6ff33; outline-offset: -1px; }
+    .ugui-node.ghost { opacity: 0.55; outline: 1px dashed #d29922aa; outline-offset: -1px; }
+    .ugui-text-layer {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      overflow: hidden;
+      pointer-events: none;
+      padding: 2px;
+      word-break: break-word;
+    }
+    .ugui-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .ugui-sel-box {
+      position: absolute;
+      box-sizing: border-box;
+      border: 2px solid #58a6ff;
+      pointer-events: none;
+    }
+    .ugui-sel-label {
+      position: absolute;
+      top: -22px;
+      left: -2px;
+      background: #1f6feb;
+      color: #fff;
+      font-size: 11px;
+      line-height: 18px;
+      padding: 0 6px;
+      border-radius: 3px;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 2px 6px #0006;
+    }
+    .ugui-handle {
+      position: absolute;
+      width: 9px;
+      height: 9px;
+      margin-left: -4.5px;
+      margin-top: -4.5px;
+      background: #ffffff;
+      border: 1.5px solid #1f6feb;
+      border-radius: 2px;
+      pointer-events: auto;
+      box-shadow: 0 1px 3px #0008;
+    }
+    .ugui-handle:hover { background: #58a6ff; border-color: #ffffff; }
+    .ugui-handle[data-dir="nw"], .ugui-handle[data-dir="se"] { cursor: nwse-resize; }
+    .ugui-handle[data-dir="ne"], .ugui-handle[data-dir="sw"] { cursor: nesw-resize; }
+    .ugui-handle[data-dir="n"], .ugui-handle[data-dir="s"] { cursor: ns-resize; }
+    .ugui-handle[data-dir="e"], .ugui-handle[data-dir="w"] { cursor: ew-resize; }
+    .ugui-inspector {
+      width: 340px;
+      min-width: 260px;
+      max-width: 580px;
+      flex: none;
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+    }
+    .ugui-tabs {
+      flex: none;
+      display: flex;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel-2);
+    }
+    .ugui-tab {
+      flex: 1;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      background: transparent;
+      padding: 8px 6px;
+      font-size: 12px;
+      color: var(--dim);
+    }
+    .ugui-tab.active { color: var(--text); border-bottom-color: var(--accent); background: var(--panel); }
+    .ugui-inspector-body { flex: 1; overflow: auto; padding: 12px; }
+    .ugui-sec {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 10px;
+      background: #121720;
+    }
+    .ugui-sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: var(--text);
+    }
+    .ugui-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+    .ugui-grid2 label, .ugui-comp-card > label { display: block; font-size: 11px; color: var(--dim); }
+    .ugui-grid2 label input, .ugui-grid2 label select, .ugui-comp-card > label input, .ugui-comp-card > label textarea {
+      margin-top: 3px;
+      padding: 4px 6px;
+      font-size: 12px;
+    }
+    .ugui-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px; }
+    .ugui-preset-btn { padding: 3px 4px; font-size: 10px; }
+
+    /* ---- Unity 风格 RectTransform 面板 ---- */
+    .rt-top { display: flex; gap: 10px; align-items: stretch; margin-bottom: 10px; }
+    .rt-preset-wrap {
+      flex: none;
+      width: 68px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+    }
+    .rt-preset-h { font-size: 10px; color: var(--dim); line-height: 14px; margin-bottom: 2px; }
+    .rt-preset-mid { display: flex; align-items: center; gap: 2px; }
+    .rt-preset-v {
+      font-size: 10px;
+      color: var(--dim);
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      line-height: 12px;
+      height: 46px;
+      text-align: center;
+    }
+    .rt-preset-box {
+      width: 46px;
+      height: 46px;
+      padding: 0;
+      background: #1b222c;
+      border: 1px solid #444c56;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .rt-preset-box:hover { border-color: var(--accent); background: #222b38; }
+    .rt-fields-2x2 { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; min-width: 0; }
+    .rt-fields-2x2 label { display: block; font-size: 11px; color: var(--dim); }
+    .rt-fields-2x2 label input { margin-top: 3px; padding: 4px 6px; font-size: 12px; }
+    .rt-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 11px; }
+    .rt-row-lbl { width: 66px; flex: none; color: var(--dim); }
+    .rt-row-lbl.indent { padding-left: 14px; }
+    .rt-xy { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-width: 0; }
+    .rt-axis { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    .rt-axis span { font-size: 11px; color: var(--dim); flex: none; }
+    .rt-axis input { padding: 3px 6px; font-size: 12px; min-width: 0; }
+    .rt-fold {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 8px;
+      font-size: 11px;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    .rt-fold:hover { color: var(--accent); }
+    .rt-lock-btn {
+      padding: 2px 5px;
+      font-size: 11px;
+      line-height: 1;
+      background: transparent;
+      border-color: transparent;
+      color: var(--dim);
+    }
+    .rt-lock-btn.active { color: var(--accent); border-color: #1f6feb66; background: #1f6feb22; }
+    .rt-popup {
+      position: absolute;
+      top: 64px;
+      left: 0;
+      z-index: 60;
+      width: 242px;
+      background: #1b222c;
+      border: 1px solid #444c56;
+      border-radius: 8px;
+      padding: 10px;
+      box-shadow: 0 12px 32px #000b;
+    }
+    .rt-popup-title { font-size: 11px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+    .rt-popup-tip { font-size: 10px; color: var(--dim); margin-bottom: 8px; line-height: 1.4; }
+    .rt-popup-grid { display: grid; grid-template-columns: 36px repeat(4, 1fr); gap: 4px; align-items: center; }
+    .rt-popup-hdr { font-size: 9px; color: var(--dim); text-align: center; }
+    .rt-popup-cell {
+      width: 42px;
+      height: 42px;
+      padding: 0;
+      background: #121720;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .rt-popup-cell:hover { border-color: var(--accent); background: #1f6feb22; }
+    .rt-popup-cell.active { border-color: var(--accent); background: #1f6feb33; }
+    .ugui-color-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+    .ugui-lbl { font-size: 11px; color: var(--dim); min-width: 52px; }
+    .ugui-alpha-val { font-size: 11px; color: var(--dim); width: 34px; text-align: right; font-family: ui-monospace, monospace; }
+    .ugui-icon-btn { padding: 2px 6px; font-size: 11px; }
     .detail .empty { color: var(--dim); margin-top: 60px; text-align: center; }
     .section { margin-bottom: 18px; }
     .section > h2 { font-size: 12px; color: var(--dim); font-weight: 600; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .05em; }
@@ -223,12 +559,14 @@
   </div>
 
   <div class="main">
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
       <div class="search-wrap">
         <input id="search" placeholder="搜索路径 / 描述 / 标签" autocomplete="off" />
       </div>
       <div id="list"></div>
     </aside>
+
+    <div class="splitter" id="split-sidebar" title="拖动调整资源树宽度"></div>
 
     <section class="detail" id="detail">
       <div class="empty">从左侧选择一个资产，或在「未登记文件」里点「登记」</div>
@@ -237,6 +575,7 @@
 
   <div id="toast"></div>
 
+<script src="/ugui-editor.js"></script>
 <script>
 (() => {
   'use strict';
@@ -254,7 +593,10 @@
     // 目录树：新发现的目录默认展开；用户折叠过的目录不再被自动展开
     expanded: new Set(['']),
     knownDirs: new Set(['']),
+    uguiDirty: false,
   };
+
+  let uguiEditor = null;
 
   const $ = (id) => document.getElementById(id);
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -276,10 +618,15 @@
     el.className = kind;
   }
 
+  function syncSaveButton() {
+    const anyDirty = state.dirty || state.uguiDirty;
+    $('btn-save').disabled = !anyDirty;
+    if (anyDirty) setStatus('有未保存的修改', 'dirty');
+  }
+
   function markDirty() {
     state.dirty = true;
-    $('btn-save').disabled = false;
-    setStatus('有未保存的修改', 'dirty');
+    syncSaveButton();
   }
 
   function current() {
@@ -458,7 +805,15 @@
   }
 
   async function save() {
-    if (!state.dirty) return;
+    if (!state.dirty && !state.uguiDirty) return;
+    if (state.uguiDirty && uguiEditor) {
+      await uguiEditor.save();
+    }
+    if (!state.dirty) {
+      syncSaveButton();
+      if (!state.uguiDirty) setStatus('已保存 UGUI 配置');
+      return;
+    }
     $('btn-save').disabled = true;
     setStatus('保存中…');
     try {
@@ -475,7 +830,7 @@
       toast(warnings.length ? `已保存，但有警告：${warnings.join('；')}` : '已保存，旧版已备份到 .cache/asset-editor/');
       await load();
     } catch (error) {
-      $('btn-save').disabled = false;
+      syncSaveButton();
       setStatus('保存失败', 'error');
       toast(String(error.message ?? error), true);
     }
@@ -487,12 +842,12 @@
   function buildTree(keyword) {
     const entries = new Map();
     for (const file of state.files) {
-      entries.set(file.source, { source: file.source, asset: null, missing: false });
+      entries.set(file.source, { source: file.source, asset: null, missing: false, isUgui: Boolean(file.isUgui) });
     }
     for (const asset of state.manifest.assets) {
       const hit = entries.get(asset.source);
       if (hit) hit.asset = asset;
-      else entries.set(asset.source, { source: asset.source, asset, missing: true });
+      else entries.set(asset.source, { source: asset.source, asset, missing: true, isUgui: asset.source.toLowerCase().endsWith('.ugui.json') });
     }
 
     const root = { key: '', name: 'assets', dirs: new Map(), files: [] };
@@ -557,6 +912,7 @@
         const inAtlas = isInAtlas(asset.source);
         const packed = inAtlas && asset.atlasExclude !== true;
         const badges =
+          (entry.isUgui ? '<span class="badge ugui" title="UGUI 界面配置（支持可视化预览与编辑）">UI</span>' : '') +
           (packed ? '<span class="badge atlas" title="会打进图集">A</span>' : '') +
           (inAtlas && asset.atlasExclude === true
             ? '<span class="badge" title="不参与图集，单独导出">单</span>'
@@ -576,7 +932,7 @@
         </div>`;
       } else {
         html += `<div class="item tree-file" data-source="${esc(entry.source)}" title="${esc(entry.source)}">
-          <span class="name">${esc(label)}</span><span class="badge">登记</span>
+          <span class="name">${esc(label)}</span>${entry.isUgui ? '<span class="badge ugui">UI</span>' : ''}<span class="badge">登记</span>
         </div>`;
       }
     }
@@ -654,10 +1010,99 @@
     toast('已加入清单，填好说明后记得保存');
   }
 
+  function isUguiAsset(asset) {
+    if (!asset) return false;
+    if (asset.source.toLowerCase().endsWith('.ugui.json')) return true;
+    const file = state.files.find((f) => f.source === asset.source);
+    return Boolean(file?.isUgui);
+  }
+
+  function renderMetaInto(container, asset) {
+    const notes = asset.notes ?? {};
+    container.innerHTML = `
+      <div class="section">
+        <h2>契约字段</h2>
+        <div class="kv">
+          <span class="k">res:// 路径</span><span class="v">${esc(asset.path)}</span>
+          <span class="k">源文件</span><span class="v">assets/${esc(asset.source)}</span>
+        </div>
+      </div>
+      <div class="section">
+        <h2>内存常驻</h2>
+        <label class="row" style="gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="m-persistent" ${asset.persistent === true ? 'checked' : ''} style="width: auto;" />
+          <span>不卸载（常驻内存）</span>
+        </label>
+      </div>
+      <div class="section">
+        <h2>说明（给 AI 与开发者看）</h2>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <label style="font-size:11px;color:var(--dim)">用途描述
+            <textarea id="m-description" style="margin-top:4px">${esc(notes.description ?? '')}</textarea>
+          </label>
+          <label style="font-size:11px;color:var(--dim)">标签（逗号分隔）
+            <input id="m-tags" style="margin-top:4px" value="${esc((notes.tags ?? []).join(', '))}" />
+          </label>
+          <label style="font-size:11px;color:var(--dim)">补充备注
+            <textarea id="m-aiHint" style="margin-top:4px">${esc(notes.aiHint ?? '')}</textarea>
+          </label>
+        </div>
+      </div>
+      <div class="section">
+        <button id="m-remove" class="danger">从清单移除此条目</button>
+      </div>
+    `;
+    container.querySelector('#m-persistent')?.addEventListener('change', (e) => {
+      if (e.target.checked) asset.persistent = true;
+      else delete asset.persistent;
+      markDirty();
+      renderList();
+    });
+    const bindNote = (sel, key) => {
+      container.querySelector(sel)?.addEventListener('input', (e) => {
+        const n = notesOf(asset, true);
+        if (key === 'tags') n.tags = e.target.value.split(',').map((t) => t.trim()).filter(Boolean);
+        else n[key] = e.target.value;
+        markDirty();
+        renderList();
+      });
+    };
+    bindNote('#m-description', 'description');
+    bindNote('#m-tags', 'tags');
+    bindNote('#m-aiHint', 'aiHint');
+    container.querySelector('#m-remove')?.addEventListener('click', () => {
+      if (!window.confirm(`从清单移除「${asset.path}」？源文件不会被删除。`)) return;
+      state.manifest.assets = state.manifest.assets.filter((item) => item.path !== asset.path);
+      state.files.forEach((file) => { if (file.source === asset.source) file.registered = false; });
+      state.selected = state.manifest.assets[0]?.path ?? null;
+      markDirty();
+      renderList();
+      renderDetail();
+    });
+  }
+
+  function ensureUguiEditor() {
+    if (uguiEditor) return uguiEditor;
+    if (!window.HaoTSUguiEditor) return null;
+    uguiEditor = window.HaoTSUguiEditor.create({
+      assetUrl,
+      getManifest: () => state.manifest,
+      toast,
+      renderMetaInto,
+      onDirtyChange: (dirty) => {
+        state.uguiDirty = dirty;
+        syncSaveButton();
+      },
+    });
+    return uguiEditor;
+  }
+
   // ---------------------------------------------------------------- 详情
 
   function renderDetail() {
     const detail = $('detail');
+    detail.classList.remove('ugui-mode');
+    uguiEditor?.unmount();
     if (state.selectedDir !== null) {
       renderDirDetail(detail, state.selectedDir);
       return;
@@ -667,6 +1112,33 @@
     if (!asset) {
       detail.innerHTML = '<div class="empty">从左侧选择一个资产，或点击目录设置图集</div>';
       return;
+    }
+
+    if (isUguiAsset(asset)) {
+      const editor = ensureUguiEditor();
+      if (editor) {
+        detail.classList.add('ugui-mode');
+        detail.innerHTML = '<div class="empty">正在加载 UGUI 界面配置…</div>';
+        const targetPath = asset.path;
+        fetch(assetUrl(asset.source))
+          .then((res) => {
+            if (!res.ok) throw new Error(`读取失败 (${res.status})`);
+            return res.json();
+          })
+          .then((doc) => {
+            if (state.selected !== targetPath) return;
+            if (!doc || doc.format !== 'haots-ugui' || !doc.root) {
+              throw new Error('文件缺少 format: "haots-ugui" 或 root 节点');
+            }
+            editor.mount(detail, asset, doc);
+          })
+          .catch((err) => {
+            if (state.selected !== targetPath) return;
+            detail.classList.remove('ugui-mode');
+            detail.innerHTML = `<div class="empty" style="color:var(--bad)">无法解析 UGUI 配置：${esc(err.message ?? err)}</div>`;
+          });
+        return;
+      }
     }
     state.imageSize = { w: 0, h: 0 };
     const notes = asset.notes ?? {};
@@ -1154,7 +1626,7 @@
   $('search').addEventListener('input', renderList);
   $('btn-save').addEventListener('click', save);
   $('btn-reload').addEventListener('click', () => {
-    if (state.dirty && !window.confirm('有未保存的修改，确定重新载入？')) return;
+    if ((state.dirty || state.uguiDirty) && !window.confirm('有未保存的修改，确定重新载入？')) return;
     load().catch((error) => toast(String(error.message ?? error), true));
   });
   window.addEventListener('keydown', (event) => {
@@ -1164,9 +1636,56 @@
     }
   });
   window.addEventListener('beforeunload', (event) => {
-    if (!state.dirty) return;
+    if (!state.dirty && !state.uguiDirty) return;
     event.preventDefault();
     event.returnValue = '';
+  });
+
+  // 拖拽调整区域宽度（带 localStorage 记忆）
+  function attachSplitter(handleEl, targetEl, options) {
+    if (!handleEl || !targetEl) return;
+    const { min = 160, max = 560, direction = 1, storageKey } = options;
+    if (storageKey) {
+      try {
+        const saved = Number(localStorage.getItem(storageKey));
+        if (Number.isFinite(saved) && saved >= min && saved <= max) {
+          targetEl.style.width = `${saved}px`;
+        }
+      } catch { /* ignore */ }
+    }
+    handleEl.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      const startX = ev.clientX;
+      const startW = targetEl.getBoundingClientRect().width;
+      handleEl.classList.add('dragging');
+      document.body.style.cursor = 'col-resize';
+      const onMove = (mEv) => {
+        const delta = (mEv.clientX - startX) * direction;
+        const next = Math.max(min, Math.min(max, Math.round(startW + delta)));
+        targetEl.style.width = `${next}px`;
+      };
+      const onUp = () => {
+        handleEl.classList.remove('dragging');
+        document.body.style.cursor = '';
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        if (storageKey) {
+          try {
+            localStorage.setItem(storageKey, String(Math.round(targetEl.getBoundingClientRect().width)));
+          } catch { /* ignore */ }
+        }
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+  }
+
+  window.__haotsAttachSplitter = attachSplitter;
+  attachSplitter($('split-sidebar'), $('sidebar'), {
+    min: 180,
+    max: 560,
+    direction: 1,
+    storageKey: 'haots.assetEditor.sidebarW',
   });
 
   load().catch((error) => {

@@ -199,11 +199,20 @@ npm run assets        # 写 public/remote/ + public/assets/remote.json
 - **Unity 产物**：写入 `Resources/haots/persistent.json.bytes`，Unity 运行时自动读取；
 - **运行时配合**：场景内加载的资产用 `scope.trackAsset(handle)` 托管，切场景时先 `scope.dispose()` 归零引用计数，再调用 `await engine.assets.unloadUnused()` 卸载非 `persistent` 资源。
 
+## UGUI 界面配置预览与可视化编辑（`.ugui.json`）
+
+在资源树中选中 `.ugui.json`（或内容含 `"format": "haots-ugui"` 的 `.json` 文件，列表自动带 `UI` 角标）时，界面切换为三栏工作区：
+
+- **左侧**：项目资源树（仍可随时切换查看其它图片 / 音频 / 目录配置）
+- **中间**：节点层级树 + 按 `RectTransform` 规则实时渲染的 UI 预览画布（支持切换设计分辨率、缩放比例、辅助线框、添加预设节点、画布内点击选中、拖拽移动位置、拖右下角调整尺寸）
+- **最右侧**：属性检查器（实时编辑节点名称、`key` 绑定键、激活状态、8 种锚点预设、`RectTransform` 及 `Image`/`Text`/`Button`/`CanvasGroup`/`Slider`/`Toggle`/`InputField`/`LayoutGroup`/`Shadow`/`Outline` 等组件属性；并可切到「资源说明」和「JSON」页签）
+- 保存接口：`PUT /api/ugui/<source>`（校验路径在 `assets/` 内且含 `format: "haots-ugui"`，自动备份旧版到 `.cache/asset-editor/`，原子写回文件）
+
 ## 功能
 
 - 左侧按 `assets/` 的**实际目录层级**显示树：目录可点击折叠/展开、带文件计数；搜索时自动展开命中文件所在的所有父目录
 - 未登记文件显示在它**所属的目录**里并标「登记」，点一下自动按约定生成 `path` / `unity`；清单里登记了但源文件不存在的条目标「缺文件」
-- 列表角标：「无描述」「9」（已设九宫格）、「A」（会进图集）、「单」（不参与图集）、「驻」（内存常驻/不卸载）、「登记」
+- 列表角标：「UI」（UGUI 界面配置）、「无描述」「9」（已设九宫格）、「A」（会进图集）、「单」（不参与图集）、「驻」（内存常驻/不卸载）、「登记」
 - 右侧：图片预览（九宫格四条线可拖、也可直接填数字）、音频播放、单文件「不卸载」开关、三个契约字段只读展示
 - 点目录名选中目录后，右侧可开启/关闭图集、改图集名、配置远程（CDN）与「不卸载（内存常驻）」开关，并看到入集与排除数量
 - `Ctrl+S` 保存；保存前校验 `version` / `path` / `source` 唯一性与合法性；旧版本自动备份到 `.cache/asset-editor/`（最多保留 10 份）
@@ -214,7 +223,7 @@ npm run assets        # 写 public/remote/ + public/assets/remote.json
 | 项 | 约束 |
 | --- | --- |
 | 监听 | 只绑 `127.0.0.1` |
-| 可写文件 | 仅 `assets/manifest.json`，同目录临时文件 + `rename` 原子替换 |
+| 可写文件 | `assets/manifest.json` 与 `assets/` 内合法的 UGUI 配置 `.json`（`format: "haots-ugui"`），均采用同目录临时文件 + `rename` 原子替换 |
 | 备份 | `.cache/asset-editor/`（已在 `.gitignore` 中） |
 | 预览 | 只读 `assets/` 内文件，`resolve` 后必须仍在目录内，且禁止通过预览读 manifest |
 | 请求 | JSON body 限 2MB，只接受 `application/json` |

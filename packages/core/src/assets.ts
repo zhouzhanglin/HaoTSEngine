@@ -44,6 +44,10 @@ export interface IAssetManager {
   loadModel(path: string): Promise<ModelHandle>;
   loadTexture(path: string): Promise<TextureHandle>;
   loadAudio(path: string): Promise<AudioHandle>;
+  /** 加载文本资产（如 `.ugui.json` / `.json` / `.txt`） */
+  loadText?(path: string): Promise<string>;
+  /** 加载并解析 JSON 资产（优先用于 UGUI 界面配置与数据表） */
+  loadJson?<T = unknown>(path: string): Promise<T>;
   /** 资产是否可用（用于降级处理） */
   exists(path: string): Promise<boolean>;
 

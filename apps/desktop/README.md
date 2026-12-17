@@ -1,6 +1,6 @@
 # HaoTS Studio（桌面客户端）
 
-内置框架的 Electron 客户端：创建项目、编辑资源、导出 Web / 微信小游戏 / Unity 完整工程 / Native (C++) 包、
+内置框架的 Electron 客户端：创建项目、编辑资源（含 UGUI `.ugui.json` 可视化预览与属性编辑）、导出 Web / 微信小游戏 / Unity 完整工程 / Native (C++) 包、
 一键同步代码与资源、本地浏览器预览与原生窗口运行。**安装后不需要用户自己装 Node / npm**。
 
 ## 开发
@@ -92,6 +92,16 @@ npm run client:dev
 
 `project.json` 只记录**相对项目根**的路径，整个项目目录可以搬移；绝对路径由主进程按需计算。
 
+## 资源编辑与 UGUI 可视化预览
+
+客户端「资源编辑」页内置了 `tools/asset-editor`：
+
+- 普通资产（图片 / 音频 / 模型等）：编辑用途描述、标签、AI 提示、九宫格切片、目录图集、远程 CDN 与内存常驻（不卸载）。
+- **UGUI 界面配置（`.ugui.json` 或含 `"format": "haots-ugui"` 的 JSON）**：左侧资源树自动带 `UI` 角标；选中后界面切换为三栏：
+  - **中间**：可折叠的节点层级树 + 按真实 `RectTransform` 规则渲染的实时交互画布（支持分辨率与缩放切换、辅助框、点击选中、拖拽移动 `anchoredPosition`、右下角拖拽调 `sizeDelta`、新增/复制/删除节点）；
+  - **最右侧**：节点与组件属性检查器（基础信息、`key` 绑定键、8 种锚点预设、`Image` / `Text` / `Button` / `CanvasGroup` / `Slider` / `Toggle` / `InputField` / `LayoutGroup` / `Shadow` / `Outline` 等实时编辑，以及「资源说明」「JSON」页签）；
+  - `Ctrl+S` 或点击「保存 UI」即可原子写回项目 `assets/<path>`（写前自动备份到用户数据目录）。
+
 ## 导出与增量同步
 
 | 类型 | 后端命令 | 产物 |
@@ -176,6 +186,6 @@ npm run package:all   # macOS + Windows
 
 - 渲染层只通过 `contextBridge` 白名单 API（`window.haots`）访问主进程；
   `nodeIntegration: false`、`contextIsolation: true`。
-- 资源编辑器只监听 `127.0.0.1` 的随机端口；保存前把 `manifest.json` 备份到
+- 资源编辑器只监听 `127.0.0.1` 的随机端口；保存前把 `manifest.json` 与编辑中的 `.ugui.json` 备份到
   `app.getPath('userData')/asset-editor-backups`。
 - 所有 IPC 参数做运行时校验；项目 ID 只允许 `[a-z0-9-]`；导出的相对路径由主进程解析。

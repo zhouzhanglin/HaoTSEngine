@@ -1,3 +1,4 @@
+import type { IAssetManager } from '../assets';
 import type { EngineTime } from '../lifecycle';
 import type { IInput, IViewport } from '../input';
 import type { RGBA } from '../tween/interpolate';
@@ -8,6 +9,14 @@ import { isEffectProvider } from './effects';
 import { FallbackTextMeasurer, Graphic, Image, MeshGraphic, RawImage, Text, type ITextMeasurer } from './graphic';
 import { collectLayoutRoots, LayoutRebuilder } from './layout';
 import { intersectRect, Mask, RectMask2D } from './mask';
+import {
+  buildUGUIFromConfig,
+  loadUGUIPrefab,
+  type UGUILoadPrefabOptions,
+  type UGUINodeSpec,
+  type UGUIPrefabDoc,
+  type UGUIPrefabInstance,
+} from './prefab';
 import { UGUIObject } from './object';
 import { GraphicRaycaster } from './raycaster';
 import {
@@ -110,6 +119,26 @@ export class UGUIRoot {
     canvasObject.addComponent(new Canvas());
     canvasObject.addComponent(new GraphicRaycaster());
     return canvasObject;
+  }
+
+  /** 根据 JSON 配置（UGUIPrefabDoc / UGUINodeSpec）实例化一棵 UGUI 界面树 */
+  instantiate(
+    config: UGUIPrefabDoc | UGUINodeSpec,
+    parent: UGUIObject | null = null,
+  ): UGUIPrefabInstance {
+    return buildUGUIFromConfig(this, config, parent);
+  }
+
+  /**
+   * 优先从 `res://...` 界面配置文件（`.ugui.json`）加载并实例化 UGUI 界面。
+   * 推荐所有游戏界面先生成配置文件，再通过此方法加载并绑定逻辑。
+   */
+  loadPrefab(
+    assets: IAssetManager,
+    path: string,
+    options?: UGUILoadPrefabOptions,
+  ): Promise<UGUIPrefabInstance> {
+    return loadUGUIPrefab(this, assets, path, options);
   }
 
   setViewport(width: number, height: number, dpi?: number): void {

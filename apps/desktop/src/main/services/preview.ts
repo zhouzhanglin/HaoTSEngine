@@ -38,8 +38,19 @@ function viteBin(framework: string): string {
  * 不用 `--port 0`（vite 会把它当成 falsy 回退默认值），而是从起始端口开始，
  * 让 vite 自己在被占用时递增，再从 stdout 的 `Local: http://localhost:<port>/` 解析。
  */
-export async function startPreview(projectId: string, gameDir: string, startPort = 5173): Promise<PreviewInfo> {
+export async function startPreview(projectId: string, gameDir: string, startPort = 5180): Promise<PreviewInfo> {
   stopPreview();
+  // 避开 electron-vite 开发服务器端口（默认 5173），否则 macOS IPv4/IPv6 双栈下
+  // 预览 iframe 会误连到客户端自身的 <App> 页面，导致 window.haots 为 undefined 报错
+  const rendererUrl = process.env.ELECTRON_RENDERER_URL;
+  if (rendererUrl) {
+    try {
+      const rendererPort = Number(new URL(rendererUrl).port);
+      if (rendererPort && startPort === rendererPort) startPort = rendererPort + 7;
+    } catch {
+      // ignore
+    }
+  }
   const framework = requireFrameworkRoot();
   const bin = viteBin(framework);
 

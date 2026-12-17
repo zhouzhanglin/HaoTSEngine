@@ -20,6 +20,7 @@ import { readdir } from 'node:fs/promises';
 import { UNITY_PROJECTS } from '../unity-projects.mjs';
 import { buildSlices } from './slices.mjs';
 import { buildAtlases } from './atlas.mjs';
+import { optimizePngLossless } from './png.mjs';
 import {
   REMOTE_MANIFEST_FILE,
   buildPersistentDirs,
@@ -32,7 +33,6 @@ import {
   kindOf,
   remoteBaseUrl,
   remoteTagsOf,
-  serializeRemoteManifest,
 } from './remote.mjs';
 import { reportStaleBundles } from '../bundle-freshness.mjs';
 import { parseArgs } from '../lib/args.mjs';
@@ -60,6 +60,7 @@ if (!existsSync(manifestPath)) {
 
 const explicitWebPublics = cli.all('web-public').map((dir) => path.resolve(root, dir));
 const explicitUnityResources = cli.all('unity-res').map((dir) => path.resolve(root, dir));
+const compressPng = cli.has('compress-png');
 const useDefaults = explicitWebPublics.length === 0 && explicitUnityResources.length === 0;
 
 // Web 侧目标：自动发现 `games/` 下带 package.json 的游戏（不写死任何项目名），
@@ -106,6 +107,36 @@ async function exists(file) {
   }
 }
 
+const pngStats = { total: 0, optimized: 0, before: 0, after: 0 };
+
+function maybeCompressPngBuffer(buf) {
+  if (!compressPng) return buf;
+  pngStats.total += 1;
+  pngStats.before += buf.length;
+  const out = optimizePngLossless(buf);
+  pngStats.after += out.length;
+  if (out.length < buf.length) pngStats.optimized += 1;
+  return out;
+}
+
+/** 读取并处理导出文件（JSON 自动压缩，--compress-png 时 PNG 无损压缩，均不改写 assets/ 源文件） */
+async function readExportBytes(filePath, ext, warnings, label) {
+  const raw = await readFile(filePath);
+  if (ext === '.json') {
+    try {
+      const minified = JSON.stringify(JSON.parse(raw.toString('utf8')));
+      return Buffer.from(minified, 'utf8');
+    } catch (err) {
+      warnings.push(`JSON 压缩跳过（解析失败）${label}: ${err instanceof Error ? err.message : String(err)}`);
+      return raw;
+    }
+  }
+  if (ext === '.png' && compressPng) {
+    return maybeCompressPngBuffer(raw);
+  }
+  return raw;
+}
+
 async function main() {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   const assets = manifest.assets ?? [];
@@ -146,6 +177,11 @@ async function main() {
   const atlasResult = await buildAtlases(manifest, assetsRoot);
   warnings.push(...atlasResult.warnings);
 
+  const exportAtlasImages = new Map();
+  for (const [name, png] of atlasResult.images) {
+    exportAtlasImages.set(name, maybeCompressPngBuffer(png));
+  }
+
   const atlasRoot = path.join(assetsRoot, 'atlas');
   await rm(atlasRoot, { recursive: true, force: true });
   if (atlasResult.images.size > 0) await mkdir(atlasRoot, { recursive: true });
@@ -176,6 +212,7 @@ async function main() {
   }
 
   const atlasJson = `${JSON.stringify(atlasResult.config, null, 2)}\n`;
+  const atlasJsonMin = JSON.stringify(atlasResult.config);
   await writeFile(path.join(assetsRoot, 'atlas.json'), atlasJson, 'utf8');
 
   // 图集页的远程归属由「组目录」决定：组目录命中 remote.dirs → 该组所有页 PNG 走远程。
@@ -183,7 +220,7 @@ async function main() {
   const remoteAtlasPages = [];
   const remoteAtlasNames = new Set();
   for (const atlas of atlasResult.config.atlases) {
-    const png = atlasResult.images.get(atlas.name);
+    const png = exportAtlasImages.get(atlas.name);
     if (!png) continue;
     if (!isRemoteSource(remote.dirs, atlas.dir)) continue;
     const url = hashedName(`atlas/${atlas.name}.png`, png);
@@ -227,12 +264,12 @@ async function main() {
     await mkdir(webDir, { recursive: true });
     const target = path.join(webDir, 'atlas');
     await rm(target, { recursive: true, force: true });
-    const localPages = [...atlasResult.images].filter(([name]) => !remoteAtlasNames.has(name));
+    const localPages = [...exportAtlasImages].filter(([name]) => !remoteAtlasNames.has(name));
     if (localPages.length > 0) await mkdir(target, { recursive: true });
     for (const [name, png] of localPages) {
       await writeFile(path.join(target, `${name}.png`), png);
     }
-    await writeFile(path.join(webDir, 'atlas.json'), atlasJson, 'utf8');
+    await writeFile(path.join(webDir, 'atlas.json'), atlasJsonMin, 'utf8');
   }
 
   for (const resources of unityResourcesDirs) {
@@ -240,12 +277,12 @@ async function main() {
     await mkdir(dir, { recursive: true });
     const target = path.join(dir, 'atlas');
     await rm(target, { recursive: true, force: true });
-    if (atlasResult.images.size > 0) await mkdir(target, { recursive: true });
-    for (const [name, png] of atlasResult.images) {
+    if (exportAtlasImages.size > 0) await mkdir(target, { recursive: true });
+    for (const [name, png] of exportAtlasImages) {
       await writeFile(path.join(target, `${name}.png`), png);
     }
     // Unity 侧统一用 .bytes，保证被导入为 TextAsset
-    await writeFile(path.join(dir, 'atlas.bytes'), atlasJson, 'utf8');
+    await writeFile(path.join(dir, 'atlas.bytes'), atlasJsonMin, 'utf8');
   }
 
   console.log(
@@ -269,9 +306,15 @@ async function main() {
     // 已打进图集的图不再单独输出；渲染层会按 res:// 路径从图集取子图
     if (atlasResult.packedSources.has(asset.source)) continue;
 
+    const ext = path.extname(asset.source).toLowerCase();
+    const processedBytes =
+      ext === '.json' || (ext === '.png' && compressPng)
+        ? await readExportBytes(sourcePath, ext, warnings, asset.source)
+        : null;
+
     if (isRemoteSource(remote.dirs, asset.source)) {
-      // 远程：写进 public/remote/，文件名带内容 hash；本地包内不再保留
-      const bytes = await readFile(sourcePath);
+      // 远程：写进 public/remote/，文件名带内容 hash；本地包内不再保留（JSON 压缩 / 可选 PNG 无损压缩）
+      const bytes = processedBytes ?? (await readFile(sourcePath));
       const url = hashedName(asset.source, bytes);
       for (const remoteRoot of remoteRoots) {
         const target = path.join(remoteRoot, url);
@@ -281,7 +324,6 @@ async function main() {
       writtenRemote.add(url);
       remoteBytes += bytes.length;
       // hash 会改文件名：.gltf 里对 .bin / 贴图的相对引用会失效，单文件 .glb 才安全
-      const ext = path.extname(asset.source).toLowerCase();
       if (ext === '.gltf' || ext === '.bin') {
         warnings.push(
           `远程模型 ${asset.source}：hash 改名会破坏 ${ext} 里的相对引用，建议改导出 .glb 单文件`,
@@ -297,23 +339,31 @@ async function main() {
         await rm(path.join(webDir, asset.source), { force: true });
       }
     } else {
-      // Web：原样复制，URL 结构与 res:// 一一对应
+      // Web：JSON 压缩 / 可选 PNG 无损压缩，其余原样复制，URL 结构与 res:// 一一对应
       for (const webDir of webDirs) {
         const webTarget = path.join(webDir, asset.source);
         await mkdir(path.dirname(webTarget), { recursive: true });
-        await copyFile(sourcePath, webTarget);
+        if (processedBytes) await writeFile(webTarget, processedBytes);
+        else await copyFile(sourcePath, webTarget);
       }
       copied++;
     }
 
     // Unity：原始格式可直接放 Resources；模型需 Prefab
-    const ext = path.extname(asset.source).toLowerCase();
     if (UNITY_RAW_FORMATS.has(ext)) {
-      // Unity: Resources/haots/... 与 C# 的 ToResourcePath 约定一致
+      // Unity: .json 在个别工程会被导入成 DefaultAsset 导致 Resources.Load<TextAsset> 返回 null，
+      // 因此统一改为 .bytes 后缀（ToResourcePath 去扩展名后路径完全一致，且 100% 导入为 TextAsset）
+      const unityRel = ext === '.json' ? `${asset.source.slice(0, -5)}.bytes` : asset.source;
       for (const unityResourcesDir of unityResourcesDirs) {
-        const target = path.join(unityResourcesDir, 'haots', asset.source);
+        const target = path.join(unityResourcesDir, 'haots', unityRel);
         await mkdir(path.dirname(target), { recursive: true });
-        await copyFile(sourcePath, target);
+        if (processedBytes) await writeFile(target, processedBytes);
+        else await copyFile(sourcePath, target);
+        if (ext === '.json') {
+          const staleJson = path.join(unityResourcesDir, 'haots', asset.source);
+          await rm(staleJson, { force: true });
+          await rm(`${staleJson}.meta`, { force: true });
+        }
       }
     } else if (asset.unity) {
       const prefab = path.join(unityResourcesDirs[0], `${asset.unity}.prefab`);
@@ -331,6 +381,7 @@ async function main() {
     remoteRoots,
     entries: remoteEntries,
     written: writtenRemote,
+    warnings,
     addBytes: (bytes) => {
       remoteBytes += bytes;
     },
@@ -343,13 +394,16 @@ async function main() {
   for (const problem of checkRemoteConsistency(remoteEntries, writtenRemote)) {
     errors.push(problem);
   }
-  const remoteJson = serializeRemoteManifest(
-    buildRemoteManifest({ baseUrl: remoteBase, entries: remoteEntries, persistent: persistentList }),
-  );
+  const remoteManifestObj = buildRemoteManifest({
+    baseUrl: remoteBase,
+    entries: remoteEntries,
+    persistent: persistentList,
+  });
+  const remoteJsonMin = JSON.stringify(remoteManifestObj);
   for (const webDir of webDirs) {
     if (hasRemote || persistentList.length > 0) {
       await mkdir(webDir, { recursive: true });
-      await writeFile(path.join(webDir, REMOTE_MANIFEST_FILE), remoteJson, 'utf8');
+      await writeFile(path.join(webDir, REMOTE_MANIFEST_FILE), remoteJsonMin, 'utf8');
     } else {
       // 上一轮有、这轮没有：清掉，避免运行时按旧清单去 CDN 拿不存在的文件
       await rm(path.join(webDir, REMOTE_MANIFEST_FILE), { force: true });
@@ -362,7 +416,7 @@ async function main() {
       await mkdir(path.dirname(persistentFile), { recursive: true });
       await writeFile(
         persistentFile,
-        `${JSON.stringify({ version: 1, persistent: persistentList }, null, 2)}\n`,
+        JSON.stringify({ version: 1, persistent: persistentList }),
         'utf8',
       );
     } else {
@@ -388,22 +442,24 @@ async function main() {
   // 九宫格：把 notes.nineSlice 导出成运行时切片表。编辑器里改了数值后重跑本命令即生效，
   // 两端都按 res:// 路径查同一份表，游戏代码不需要传任何额外参数。
   const sliceTable = await buildSlices(manifest, assetsRoot);
-  const slicesJson = `${JSON.stringify({
+  const sliceObj = {
     version: sliceTable.version,
     generatedFrom: sliceTable.generatedFrom,
     slices: sliceTable.slices,
-  }, null, 2)}\n`;
+  };
+  const slicesJson = `${JSON.stringify(sliceObj, null, 2)}\n`;
+  const slicesJsonMin = JSON.stringify(sliceObj);
   await writeFile(path.join(assetsRoot, 'slices.json'), slicesJson, 'utf8');
   for (const webDir of webDirs) {
     await mkdir(webDir, { recursive: true });
-    await writeFile(path.join(webDir, 'slices.json'), slicesJson, 'utf8');
+    await writeFile(path.join(webDir, 'slices.json'), slicesJsonMin, 'utf8');
   }
   for (const resources of unityResourcesDirs) {
     const dir = path.join(resources, 'haots');
     await mkdir(dir, { recursive: true });
     // Unity 侧写 .bytes 而不是 .json：.bytes 一定被导入为 TextAsset，
     // 个别工程/导入设置下 .json 可能被当成 DefaultAsset，Resources.Load 就返回 null
-    await writeFile(path.join(dir, 'slices.bytes'), slicesJson, 'utf8');
+    await writeFile(path.join(dir, 'slices.bytes'), slicesJsonMin, 'utf8');
     // 清掉早期版本留下的同名 .json 与它的 .meta，避免 Resources 里两个同名资源互相干扰
     await rm(path.join(dir, 'slices.json'), { force: true });
     await rm(path.join(dir, 'slices.json.meta'), { force: true });
@@ -422,6 +478,15 @@ async function main() {
         ? `到 Web: ${webDirs.map(displayPath).join('、')}`
         : '（没有 Web 目标，只同步了 Unity Resources）'),
   );
+
+  if (compressPng && pngStats.total > 0) {
+    const saved = Math.max(0, pngStats.before - pngStats.after);
+    const pct = pngStats.before > 0 ? ((saved / pngStats.before) * 100).toFixed(1) : '0.0';
+    console.log(
+      `[asset-pipeline] PNG 无损压缩：优化 ${pngStats.optimized}/${pngStats.total} 张，` +
+        `节省 ${(saved / 1024).toFixed(1)} KB（${pct}%）`,
+    );
+  }
 
   for (const warning of warnings) console.warn('[asset-pipeline] 警告:', warning);
   for (const error of errors) console.error('[asset-pipeline] 错误:', error);
@@ -495,7 +560,8 @@ async function syncHao2d(remoteCtx) {
         localFiles.push(file);
         continue;
       }
-      const bytes = await readFile(path.join(sourceDir, file));
+      const fileExt = path.extname(file).toLowerCase();
+      const bytes = await readExportBytes(path.join(sourceDir, file), fileExt, remoteCtx.warnings, sourceRel);
       const url = hashedName(sourceRel, bytes);
       for (const remoteRoot of remoteCtx.remoteRoots) {
         const dest = path.join(remoteRoot, url);
@@ -521,7 +587,13 @@ async function syncHao2d(remoteCtx) {
       for (const file of localFiles) {
         const dest = path.join(target, file);
         await mkdir(path.dirname(dest), { recursive: true });
-        await copyFile(path.join(sourceDir, file), dest);
+        const fileExt = path.extname(file).toLowerCase();
+        if (fileExt === '.json' || (fileExt === '.png' && compressPng)) {
+          const bytes = await readExportBytes(path.join(sourceDir, file), fileExt, remoteCtx.warnings, `hao2d/${name}/${file}`);
+          await writeFile(dest, bytes);
+        } else {
+          await copyFile(path.join(sourceDir, file), dest);
+        }
       }
     }
 
@@ -535,7 +607,13 @@ async function syncHao2d(remoteCtx) {
         existing.delete(file);
         const dest = path.join(target, file);
         await mkdir(path.dirname(dest), { recursive: true });
-        await copyFile(path.join(sourceDir, file), dest);
+        const fileExt = path.extname(file).toLowerCase();
+        if (fileExt === '.png' && compressPng) {
+          const bytes = await readExportBytes(path.join(sourceDir, file), fileExt, remoteCtx.warnings, `hao2d/${name}/${file}`);
+          await writeFile(dest, bytes);
+        } else {
+          await copyFile(path.join(sourceDir, file), dest);
+        }
       }
       for (const stale of existing) {
         // 生成物（.hao2d / 材质）不删；源里没有的 png/json 是旧同步残留，清掉

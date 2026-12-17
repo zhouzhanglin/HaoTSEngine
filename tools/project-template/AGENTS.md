@@ -1,4 +1,4 @@
-<!-- haots-template: 5 -->
+<!-- haots-template: 6 -->
 # AGENTS.md —— 给 AI / 协作者的开发规则
 
 本文件是**当前项目的硬性约束**。开始写代码前先读一遍；与它冲突的做法一律视为错误。
@@ -62,7 +62,7 @@
 - **首场景资源**：tag 写在 `src/game.ts` 的 `FIRST_SCENE_TAGS`（只取 `remote.dirs[].tags`）；
   Web / 微信入口用 `bootGame()` 预热，并在 `ready` 后关闭启动 loading。
 - **设计分辨率 1080×1920 + Expand**：字号、间距、圆角都按 1080 宽设计稿写。
-- **UI 默认用 UGUI**：`engine.ugui.createCanvas()` + `RectTransform` + `Image/Text/Button/ScrollRect`。
+- **UI 默认用 UGUI 且必须配置优先**：每个 UGUI 界面先在 `assets/ui/<Name>.ugui.json` 生成标准界面配置文件（`"format": "haots-ugui"`）并登记到 `assets/manifest.json`；代码里**优先通过 `await engine.ugui.loadPrefab(engine.assets, 'res://ui/<Name>.ugui.json')` 加载配置**，再通过 `ui.requireComponent('<key>', Button / Text / ...)` 绑定事件与更新动态数据，不要在 `.ts` 里手写整棵静态 UI 节点树。桌面端「资源编辑」选中 `.ugui.json` 可直接预览界面并编辑节点属性。
 - **会被文本撑开的节点写死 `sizeDelta`**：两端文本测量不同，靠内容撑开会错位。
 - **补间必须 `attach`**：`const tweens = new TweenSystem(); tweens.attach(engine);`
   否则 `tweens.count` 有值但画面不动。
@@ -188,19 +188,76 @@ box.addComponent(new MeshRenderer({
 }));
 ```
 
-### 加一个按钮（UGUI）
+### 制作一个 UGUI 界面（配置优先，必须遵守）
+
+1. 在 `assets/ui/<Name>.ugui.json` 生成界面配置文件（需代码绑定的节点写上 `"key"`）：
+
+```json
+{
+  "format": "haots-ugui",
+  "version": 1,
+  "designResolution": { "width": 1080, "height": 1920 },
+  "root": {
+    "name": "MainMenu",
+    "components": [
+      { "type": "Canvas", "renderMode": "Overlay", "sortOrder": 0 },
+      { "type": "CanvasScaler", "uiScaleMode": "ScaleWithScreenSize", "referenceResolution": { "width": 1080, "height": 1920 }, "screenMatchMode": "Expand" },
+      { "type": "GraphicRaycaster", "blockRaycasts": true }
+    ],
+    "children": [
+      {
+        "name": "Title",
+        "key": "titleText",
+        "rect": {
+          "anchorMin": { "x": 0.5, "y": 0.5 },
+          "anchorMax": { "x": 0.5, "y": 0.5 },
+          "anchoredPosition": { "x": 0, "y": -320 },
+          "sizeDelta": { "x": 640, "y": 96 },
+          "pivot": { "x": 0.5, "y": 0.5 }
+        },
+        "components": [
+          { "type": "Text", "text": "星际征途", "fontSize": 64, "color": "#ffffff", "fontWeight": "bold", "alignment": "MiddleCenter", "outlineWidth": 2, "outlineColor": "#000000" }
+        ]
+      },
+      {
+        "name": "BtnStart",
+        "key": "startBtn",
+        "rect": { "anchoredPosition": { "x": 0, "y": 240 }, "sizeDelta": { "x": 420, "y": 120 } },
+        "components": [
+          { "type": "Image", "sprite": "res://ui/Btn_Blue.png", "imageType": "Sliced", "color": "#ffffff" },
+          { "type": "Button", "interactable": true, "transition": "colorTint" }
+        ],
+        "children": [
+          {
+            "name": "Label",
+            "rect": { "anchorMin": { "x": 0, "y": 0 }, "anchorMax": { "x": 1, "y": 1 }, "sizeDelta": { "x": 0, "y": 0 } },
+            "components": [
+              { "type": "Text", "text": "开始游戏", "fontSize": 42, "color": "#ffffff", "fontWeight": "bold", "alignment": "MiddleCenter", "raycastTarget": false }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+字段速查（完整类型见 `packages/core/src/ugui/prefab.ts`）：
+- `rect`：`anchorMin` / `anchorMax` / `anchoredPosition` / `sizeDelta` / `pivot` / `localScale`（缺省按居中 `0.5` 与 `100×100`）；
+- `Image`：`sprite`（`res://...`）、`imageType`（`Simple`/`Sliced`/`Tiled`/`Filled`，注意**不是** `type`）、`color`（`#RRGGBB` 或 `#RRGGBBAA`）、`fillAmount`、`preserveAspect`、`raycastTarget`；
+- `Text`：`text`、`fontSize`、`color`、`alignment`（`Upper/Middle/Lower` + `Left/Center/Right`）、`fontWeight`（`normal`/`bold`）、`outlineWidth`、`outlineColor`；
+- 跨节点引用字段：`Slider` 用 `fillRectRef` / `handleRectRef`，`ScrollRect` 用 `contentRef` / `viewportRef`，`Toggle` 用 `graphicRef`，`InputField` 用 `textComponentRef` / `placeholderRef`（填节点 `key`、名称或相对路径）。
+
+2. 在 `assets/manifest.json` 登记 `{ "path": "res://ui/main-menu.ugui.json", "source": "ui/main-menu.ugui.json" }`；
+3. 跑 `npm run assets`（或客户端导出/同步时自动跑）；
+4. 代码里**优先读取配置**再绑定交互（用户可在桌面端「资源编辑」里随时预览并调整布局、文案、图片与颜色）：
 
 ```ts
-import { Button, Image, Text } from '@haots/core';
+import { Button, Text } from '@haots/core';
 
-const canvas = engine.ugui.createCanvas('HUD');
-const btn = engine.ugui.create('Start', canvas);
-btn.transform.sizeDelta.x = 420;
-btn.transform.sizeDelta.y = 120;
-btn.transform.anchoredPosition.y = -300;
-btn.addComponent(new Image()).sprite = 'res://ui/Btn_Blue.png';
-btn.addComponent(new Text()).text = '开始游戏';
-btn.addComponent(new Button()).onClick.addListener(() => startGame());
+const menu = await engine.ugui.loadPrefab(engine.assets, 'res://ui/main-menu.ugui.json');
+menu.requireComponent('titleText', Text).text = '星际征途';
+menu.requireComponent('startBtn', Button).onClick.addListener(() => startGame());
 ```
 
 ### 补间

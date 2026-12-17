@@ -198,3 +198,181 @@ export function encodePng({ width, height, data }) {
     chunk('IEND', Buffer.alloc(0)),
   ]);
 }
+
+/** 对已打包像素行执行自适应 PNG 滤波（None / Sub / Up / Average / Paeth 中选每行代价最小的） */
+function filterAdaptive(pixels, width, height, bpp) {
+  const stride = width * bpp;
+  const out = Buffer.alloc((stride + 1) * height);
+  const candidates = [
+    Buffer.alloc(stride),
+    Buffer.alloc(stride),
+    Buffer.alloc(stride),
+    Buffer.alloc(stride),
+    Buffer.alloc(stride),
+  ];
+
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * stride;
+    const prevStart = (y - 1) * stride;
+    let bestFilter = 0;
+    let bestScore = Infinity;
+
+    for (let f = 0; f < 5; f++) {
+      const buf = candidates[f];
+      let score = 0;
+      for (let x = 0; x < stride; x++) {
+        const cur = pixels[rowStart + x];
+        const left = x >= bpp ? pixels[rowStart + x - bpp] : 0;
+        const up = y > 0 ? pixels[prevStart + x] : 0;
+        const upLeft = y > 0 && x >= bpp ? pixels[prevStart + x - bpp] : 0;
+        let pred = 0;
+        if (f === 1) pred = left;
+        else if (f === 2) pred = up;
+        else if (f === 3) pred = (left + up) >> 1;
+        else if (f === 4) pred = paeth(left, up, upLeft);
+        const diff = (cur - pred) & 0xff;
+        buf[x] = diff;
+        score += diff < 128 ? diff : 256 - diff;
+      }
+      if (score < bestScore) {
+        bestScore = score;
+        bestFilter = f;
+      }
+    }
+
+    const dstOffset = y * (stride + 1);
+    out[dstOffset] = bestFilter;
+    candidates[bestFilter].copy(out, dstOffset + 1);
+  }
+  return out;
+}
+
+function buildPng({ width, height, colorType, bpp, pixels, plte, trns }) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = colorType;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const raw = filterAdaptive(pixels, width, height, bpp);
+  const parts = [SIGNATURE, chunk('IHDR', ihdr)];
+  if (plte) parts.push(chunk('PLTE', plte));
+  if (trns) parts.push(chunk('tRNS', trns));
+  parts.push(chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0)));
+  return Buffer.concat(parts);
+}
+
+/**
+ * PNG 无损压缩（零依赖、100% 像素无损）：
+ * - 透明像素 RGB 归零（视觉完全一致，显著提升压缩率）
+ * - 自动降维到最优无损色彩类型：调色板（≤256 色，含 tRNS）/ 灰度 / RGB / RGBA
+ * - 逐行自适应 PNG 滤波（None/Sub/Up/Avg/Paeth）+ zlib level 9 + 去除冗余辅助块
+ * - 若压缩后未变小，原样返回输入字节（绝不增大体积）
+ */
+export function optimizePngLossless(buffer) {
+  let decoded;
+  try {
+    decoded = decodePng(buffer);
+  } catch {
+    return buffer;
+  }
+
+  const { width, height, data } = decoded;
+  const pixelCount = width * height;
+  if (pixelCount === 0) return buffer;
+
+  let hasAlpha = false;
+  let isGray = true;
+  const paletteMap = new Map();
+  const paletteColors = [];
+  let tooManyColors = false;
+
+  // 第一遍扫描：规范化全透明像素 RGB，并统计透明度、灰度与唯一色数
+  const norm = new Uint8Array(data.length);
+  for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
+    const a = data[p + 3];
+    const r = a === 0 ? 0 : data[p];
+    const g = a === 0 ? 0 : data[p + 1];
+    const b = a === 0 ? 0 : data[p + 2];
+    norm[p] = r;
+    norm[p + 1] = g;
+    norm[p + 2] = b;
+    norm[p + 3] = a;
+
+    if (a !== 255) hasAlpha = true;
+    if (r !== g || g !== b) isGray = false;
+
+    if (!tooManyColors) {
+      const key = (((r << 24) | (g << 16) | (b << 8) | a) >>> 0);
+      if (!paletteMap.has(key)) {
+        if (paletteColors.length >= 256) {
+          tooManyColors = true;
+        } else {
+          paletteMap.set(key, paletteColors.length);
+          paletteColors.push([r, g, b, a]);
+        }
+      }
+    }
+  }
+
+  let best = buffer;
+  const tryCandidate = (candidate) => {
+    if (candidate.length < best.length) best = candidate;
+  };
+
+  // 1) 调色板（≤256 唯一色，1 byte/px，对 UI/图标/扁平插画压缩极佳且完全无损）
+  if (!tooManyColors && paletteColors.length > 0) {
+    // 把含透明的颜色排前面，让 tRNS 只需写到最后一个非 255 alpha
+    paletteColors.sort((c1, c2) => c1[3] - c2[3]);
+    const remap = new Map();
+    const plte = Buffer.alloc(paletteColors.length * 3);
+    let lastAlphaIdx = -1;
+    for (let i = 0; i < paletteColors.length; i++) {
+      const [r, g, b, a] = paletteColors[i];
+      remap.set((((r << 24) | (g << 16) | (b << 8) | a) >>> 0), i);
+      plte[i * 3] = r;
+      plte[i * 3 + 1] = g;
+      plte[i * 3 + 2] = b;
+      if (a !== 255) lastAlphaIdx = i;
+    }
+    const trns = lastAlphaIdx >= 0 ? Buffer.alloc(lastAlphaIdx + 1) : null;
+    if (trns) {
+      for (let i = 0; i <= lastAlphaIdx; i++) trns[i] = paletteColors[i][3];
+    }
+    const indices = Buffer.alloc(pixelCount);
+    for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
+      const key = (((norm[p] << 24) | (norm[p + 1] << 16) | (norm[p + 2] << 8) | norm[p + 3]) >>> 0);
+      indices[i] = remap.get(key) ?? 0;
+    }
+    tryCandidate(buildPng({ width, height, colorType: 3, bpp: 1, pixels: indices, plte, trns }));
+  }
+
+  // 2) 真彩色 / 灰度最优无损色彩类型
+  if (!hasAlpha && isGray) {
+    const gray = Buffer.alloc(pixelCount);
+    for (let i = 0, p = 0; i < pixelCount; i++, p += 4) gray[i] = norm[p];
+    tryCandidate(buildPng({ width, height, colorType: 0, bpp: 1, pixels: gray }));
+  } else if (!hasAlpha) {
+    const rgb = Buffer.alloc(pixelCount * 3);
+    for (let i = 0, p = 0, q = 0; i < pixelCount; i++, p += 4, q += 3) {
+      rgb[q] = norm[p];
+      rgb[q + 1] = norm[p + 1];
+      rgb[q + 2] = norm[p + 2];
+    }
+    tryCandidate(buildPng({ width, height, colorType: 2, bpp: 3, pixels: rgb }));
+  } else if (isGray) {
+    const ga = Buffer.alloc(pixelCount * 2);
+    for (let i = 0, p = 0, q = 0; i < pixelCount; i++, p += 4, q += 2) {
+      ga[q] = norm[p];
+      ga[q + 1] = norm[p + 3];
+    }
+    tryCandidate(buildPng({ width, height, colorType: 4, bpp: 2, pixels: ga }));
+  } else {
+    tryCandidate(buildPng({ width, height, colorType: 6, bpp: 4, pixels: Buffer.from(norm) }));
+  }
+
+  return best;
+}

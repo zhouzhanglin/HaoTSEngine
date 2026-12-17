@@ -106,7 +106,8 @@ export async function buildAtlases(manifest, assetsRoot) {
       (asset) =>
         typeof asset.source === 'string' &&
         (asset.source === dir || asset.source.startsWith(`${dir}/`)) &&
-        asset.atlasExclude !== true,
+        asset.atlasExclude !== true &&
+        !/\.(json|txt|xml)$/i.test(asset.source),
     );
     if (members.length === 0) {
       warnings.push(`图集 ${name}：目录 ${dir}/ 下没有可打包的图片`);

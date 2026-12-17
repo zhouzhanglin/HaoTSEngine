@@ -102,6 +102,50 @@ export {
 export type { AspectRatioMode, FitMode } from './layout-element';
 export { UGUIRoot } from './root';
 export type { UGUIRootOptions } from './root';
+export {
+  UGUI_CONFIG_FORMAT,
+  UGUI_CONFIG_VERSION,
+  buildUGUIFromConfig,
+  formatUGUIColor,
+  isUGUIPrefabDoc,
+  loadUGUIPrefab,
+  parseUGUIColor,
+  parseUGUIPrefab,
+  serializeUGUI,
+} from './prefab';
+export type {
+  UGUIAspectRatioFitterSpec,
+  UGUIBoxLayoutGroupSpec,
+  UGUIButtonSpec,
+  UGUICanvasGroupSpec,
+  UGUICanvasScalerSpec,
+  UGUICanvasSpec,
+  UGUIColorSpec,
+  UGUIComponentSpec,
+  UGUIComponentSpecBase,
+  UGUIContentSizeFitterSpec,
+  UGUIDropdownSpec,
+  UGUIGraphicRaycasterSpec,
+  UGUIGridLayoutGroupSpec,
+  UGUIImageSpec,
+  UGUIInputFieldSpec,
+  UGUILayoutElementSpec,
+  UGUILoadPrefabOptions,
+  UGUIMaskSpec,
+  UGUINodeSpec,
+  UGUIPrefabDoc,
+  UGUIPrefabInstance,
+  UGUIRawImageSpec,
+  UGUIRectMask2DSpec,
+  UGUIRectSpec,
+  UGUIScrollRectSpec,
+  UGUIScrollbarSpec,
+  UGUIShadowSpec,
+  UGUISliderSpec,
+  UGUITextSpec,
+  UGUIToggleGroupSpec,
+  UGUIToggleSpec,
+} from './prefab';
 export { NullUGUIRenderer, UGUIRenderMode } from './types';
 export type {
   UGUIAlignment,

@@ -28,6 +28,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFrameworkResolvePlugin } from './lib/esbuild-framework.mjs';
+import { detectPhysicsUsage } from './lib/detect-physics.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /**
@@ -104,7 +105,17 @@ const remoteBaseFlag = argValue('--remote-base', '');
 const appidFlag = argValue('--appid', '');
 const libFlag = argValue('--lib', '');
 const minify = !args.includes('--no-minify');
-const withPhysics = !args.includes('--no-physics');
+const forceNoPhysics = args.includes('--no-physics');
+const forceWithPhysics = args.includes('--with-physics');
+const physicsDetect = forceNoPhysics || forceWithPhysics ? null : await detectPhysicsUsage(gameDir);
+const withPhysics = forceWithPhysics ? true : forceNoPhysics ? false : Boolean(physicsDetect?.used);
+if (!withPhysics && !forceNoPhysics) {
+  console.log('[weixin] 未检测到物理引擎调用，已自动跳过 physics/rapier.js（如需强制包含请传 --with-physics）');
+} else if (physicsDetect?.used) {
+  console.log(
+    `[weixin] 检测到物理引擎调用（${physicsDetect.hits[0].file}: ${physicsDetect.hits[0].match}），将打包 physics/rapier.js`,
+  );
+}
 /** `--no-libs`：不生成 libs 分包（Hao2D / GLTFLoader 回到主包，仅用于排查） */
 const withLibs = !args.includes('--no-libs');
 /**

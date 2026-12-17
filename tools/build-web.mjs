@@ -28,6 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { kindOf } from './asset-pipeline/remote.mjs';
 import { makeFrameworkResolvePlugin } from './lib/esbuild-framework.mjs';
+import { detectPhysicsUsage } from './lib/detect-physics.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gamesRoot = path.join(root, 'games');
@@ -223,7 +224,7 @@ async function buildWebAssets(publicDir, outDir) {
   }
 
   const manifestObject = { version: 1, baseUrl: assetBase, entries };
-  const manifestBytes = `${JSON.stringify(manifestObject, null, 2)}\n`;
+  const manifestBytes = JSON.stringify(manifestObject);
   meta.remote = `remote_${hash8(manifestBytes)}.json`;
   await writeFile(path.join(targetDir, meta.remote), manifestBytes, 'utf8');
   totalBytes += Buffer.byteLength(manifestBytes);
@@ -419,6 +420,44 @@ async function buildGame(game, gameDir, outDir) {
     return;
   }
 
+  const forceNoPhysics = args.includes('--no-physics');
+  const forceWithPhysics = args.includes('--with-physics');
+  const physicsDetect = forceNoPhysics || forceWithPhysics ? null : await detectPhysicsUsage(gameDir);
+  const withPhysics = forceWithPhysics ? true : forceNoPhysics ? false : Boolean(physicsDetect?.used);
+
+  const buildPlugins = () => {
+    const plugins = [];
+    if (!withPhysics) {
+      plugins.push({
+        name: 'haots-null-physics',
+        setup(b) {
+          b.onResolve({ filter: /^@haots\/physics-rapier(?:\/.*)?$/ }, () => ({
+            path: 'haots-null-physics',
+            namespace: 'haots-null-physics',
+          }));
+          b.onLoad({ filter: /.*/, namespace: 'haots-null-physics' }, () => ({
+            contents:
+              "import { NullPhysicsWorld } from '@haots/core';\n" +
+              'export function createRapierPhysics() { return new NullPhysicsWorld(); }\n' +
+              'export { NullPhysicsWorld as RapierPhysicsWorld };\n',
+            loader: 'js',
+            resolveDir: frameworkDir || root,
+          }));
+        },
+      });
+    }
+    plugins.push(makeFrameworkResolvePlugin(frameworkDir || root));
+    return plugins;
+  };
+
+  if (!withPhysics && !forceNoPhysics) {
+    console.log(`[web] ${game} 未检测到物理引擎调用，已自动剔除 Rapier WASM（如需强制包含请传 --with-physics）`);
+  } else if (physicsDetect?.used) {
+    console.log(
+      `[web] ${game} 检测到物理引擎调用（${physicsDetect.hits[0].file}: ${physicsDetect.hits[0].match}），保留 Rapier 物理`,
+    );
+  }
+
   // --code-only：只重打代码包并替换页面里的 script 引用，资源目录与注入块原样保留
   if (codeOnly) {
     const htmlPath = path.join(outDir, 'index.html');
@@ -443,7 +482,7 @@ async function buildGame(game, gameDir, outDir) {
       nodePaths: frameworkDir
         ? [path.join(gameDir, 'node_modules'), path.join(frameworkDir, 'node_modules')]
         : undefined,
-      plugins: [makeFrameworkResolvePlugin(frameworkDir || root)],
+      plugins: buildPlugins(),
     });
     const code = result.outputFiles[0].contents;
     const codeName = `game_${hash8(code)}.js`;
@@ -488,7 +527,7 @@ async function buildGame(game, gameDir, outDir) {
     nodePaths: frameworkDir
       ? [path.join(gameDir, 'node_modules'), path.join(frameworkDir, 'node_modules')]
       : undefined,
-    plugins: [makeFrameworkResolvePlugin(frameworkDir || root)],
+    plugins: buildPlugins(),
   });
   const code = result.outputFiles[0].contents;
   const codeName = `game_${hash8(code)}.js`;

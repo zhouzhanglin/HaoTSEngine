@@ -176,7 +176,7 @@ image.material = 'ToonRim';
 | 3D 网格渲染 | `core/src/components/mesh.ts`、`backend-three/src/scene.ts`、C# `HaoTSBridge.cs` | `MeshRenderer` | PBR 材质 / 独立 shader 扩展 / 平铺 / 实例化 / 自建几何；见「自定义 Shader / 材质策略」 |
 | 3D 骨骼动画 | `core/src/components/animation.ts`、`backend-unity/src/scene.ts`、C# `HaoTSAnimation.cs` | `Animation` | 多层混合 + 交叉淡化 + 片段事件 |
 | **2D 骨骼动画（Hao2D）** | `core/src/components/hao2d-animation.ts`、`backend-three/src/hao2d.ts`、C# `HaoTSHao2D.cs`、`<工程>/Assets/Hao2D/` | `Hao2dAnimation` | [2D 骨骼动画（Hao2D）](#2d-骨骼动画hao2d) |
-| **UGUI 风格 UI（默认推荐）** | `core/src/ugui/`、`backend-three/src/ugui.ts`、`backend-unity/src/ui-ugui.ts`、C# `HaoTSUGUIBridge.cs` | `engine.ugui`（`UGUIRoot`） | [两套 UI](#两套-ui声明式-ui-与-ugui) |
+| **UGUI 风格 UI（默认推荐）** | `core/src/ugui/`（含 `prefab.ts`）、`backend-three/src/ugui.ts`、`backend-unity/src/ui-ugui.ts`、C# `HaoTSUGUIBridge.cs` | `engine.ugui`（`UGUIRoot`、`loadPrefab`、`instantiate`） | [两套 UI](#两套-ui声明式-ui-与-ugui) |
 | 声明式 UI（特定场景） | `core/src/ui/`、`backend-three/src/ui-dom.ts`、C# `HaoTSUIBridge.cs` | `engine.ui`（`UIRoot`） | [两套 UI](#两套-ui声明式-ui-与-ugui) |
 | **补间动画** | `core/src/tween/` | `TweenSystem` / `tweenTo` | [补间（TweenSystem）](#补间tweensystem) |
 | **拖尾 / 飘带** | `core/src/components/trail.ts`（复用 `MeshRenderer` 的动态几何） | `TrailRenderer` | [拖尾（TrailRenderer）](#拖尾trailrenderer) |
@@ -227,7 +227,7 @@ image.material = 'ToonRim';
 | 2D 骨骼 | `Hao2dAnimation`（`Hao2dAnimationDesc` / `Hao2dPendingOp`） |
 | 补间 | `TweenSystem` `Tween` `TweenBase` `Sequence` `ActionTween` `UIStyleTween` `tweenTo` `easeWith` `Ease` `evaluateEase` `lerpValue` `parseColor` `formatColor` |
 | 声明式 UI | `UIRoot` `NullUIRenderer` `panel` `text` `button` `image` `DESIGN_RESOLUTION`（+ `UINode` / `UIStyle` / `UILength` / `UIStyleSource`） |
-| UGUI | `UGUIRoot` `UGUIObject` `UGUIComponent` `RectTransform` `Canvas` `CanvasScaler` `CanvasGroup` `EventSystem` `GraphicRaycaster` `Text` `Image` `RawImage` `MeshGraphic` `Button` `Toggle` `ToggleGroup` `Slider` `Scrollbar` `ScrollRect` `Dropdown` `InputField` `Mask` `RectMask2D` `Outline` `Shadow` `LayoutElement` `Horizontal/Vertical/GridLayoutGroup` `ContentSizeFitter` `AspectRatioFitter` `parseRichText` 等 |
+| UGUI | `UGUIRoot` `UGUIObject` `UGUIComponent` `RectTransform` `Canvas` `CanvasScaler` `CanvasGroup` `EventSystem` `GraphicRaycaster` `Text` `Image` `RawImage` `MeshGraphic` `Button` `Toggle` `ToggleGroup` `Slider` `Scrollbar` `ScrollRect` `Dropdown` `InputField` `Mask` `RectMask2D` `Outline` `Shadow` `LayoutElement` `Horizontal/Vertical/GridLayoutGroup` `ContentSizeFitter` `AspectRatioFitter` `parseRichText` `buildUGUIFromConfig` `loadUGUIPrefab` `serializeUGUI` `UGUI_CONFIG_FORMAT` 等 |
 
 > 后端差异只有一处：`engine.ugui` 挂在**引擎句柄**（`ThreeEngineHandle` / `UnityEngineHandle`）上，`IEngine` 接口里没有它。
 > 玩法代码如果只依赖 `IEngine`，把句柄类型收窄成 `IEngine & { ugui: UGUIRoot }` 即可（见「新建一个游戏」的模板）。
@@ -1394,6 +1394,19 @@ Web 端的 UGUI 是**逐节点绘制**：每个 `image / text / rawImage` 建一
 
 剩余可优化项：sprite 贴图若也能打进同一张 UI 图集（素材层打包），材质可再降到 2 个以内、
 批次更连贯；目前 demo 的 5 张小图各自独立纹理，是剩余 96 次提交里的主要来源。
+
+### UGUI 界面配置化（`.ugui.json`）与可视化编辑
+
+框架推荐**界面配置与业务逻辑分离**：每个 UGUI 界面先生成一份 `.ugui.json` 配置文件（`"format": "haots-ugui"`）放入 `assets/ui/` 并登记到 `assets/manifest.json`，运行时优先加载配置：
+
+```ts
+const hud = await engine.ugui.loadPrefab(engine.assets, 'res://ui/main-menu.ugui.json');
+hud.requireComponent('coinText', Text).text = String(coins);
+hud.requireComponent('startBtn', Button).onClick.addListener(() => startGame());
+```
+
+- **跨端读取**：Web / 微信 / Native 通过 `assets.loadJson` 读取，Unity 通过 `HaoTSBridge.LoadText` 从 `Resources/haots/` 读取；
+- **桌面端实时预览与编辑**：在 HaoTS Studio 的「资源编辑」中选中任意 `.ugui.json` 文件，中间自动显示按 `RectTransform` 规则渲染的交互式 UI 预览画布（支持点击选中、拖拽移动、角点缩放、层级树增删节点），最右侧显示完整属性面板并可直接保存回源文件。
 
 ### UGUI 复刻支持范围
 

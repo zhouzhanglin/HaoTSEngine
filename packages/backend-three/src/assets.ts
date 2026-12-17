@@ -244,6 +244,17 @@ export class ThreeAssets implements IAssetManager {
     return this.wrapHandle(entry);
   }
 
+  async loadText(path: string): Promise<string> {
+    await loadRemoteManifest();
+    const res = this.normalizeRes(path);
+    return getThreePlatform().loadText(this.url(res));
+  }
+
+  async loadJson<T = unknown>(path: string): Promise<T> {
+    const text = await this.loadText(path);
+    return JSON.parse(text) as T;
+  }
+
   async exists(path: string): Promise<boolean> {
     await loadRemoteManifest();
     const url = this.url(path);

@@ -1,4 +1,4 @@
-<!-- haots-template: 5 -->
+<!-- haots-template: 6 -->
 # __NAME__
 
 > 本文是**当前项目文档**；框架通用文档见 `docs/FRAMEWORK.md`。不要在这里维护框架 API / 双端差异。
@@ -61,8 +61,7 @@ npm test
 3. **资源一律写 `res://` 虚拟路径**，源文件登记到 `assets/manifest.json`；
    实际 URL 由后端计算，不要自己拼 `/assets/...`、`${base}/...`。
 4. **设计分辨率 1080×1920 + Expand**：UI 数值按 1080 宽的设计稿写。
-5. **UI 默认用 UGUI（`engine.ugui`）**；声明式 UI（`engine.ui`）只在纯 Web 文本面板场景使用，
-   同一块界面不要混写两套。
+5. **UI 默认用 UGUI（`engine.ugui`）且采用「配置优先」工作流**：每个界面先在 `assets/ui/<Name>.ugui.json` 生成标准配置文件（`"format": "haots-ugui"`）并登记到 `assets/manifest.json`，运行时优先用 `await engine.ugui.loadPrefab(engine.assets, 'res://ui/<Name>.ugui.json')` 加载，再按 `key` 绑定事件与更新动态数据；在客户端「资源」页选中 `.ugui.json` 可直接可视化预览并编辑节点属性。声明式 UI（`engine.ui`）只在纯 Web 文本面板场景使用，同一块界面不要混写两套。
 6. **坐标约定：前方为 `-Z`**（three / OpenGL 约定）；Unity 端由桥接层自动补偿 180° 偏航。
 7. **`packages/` 与 `tools/` 是框架只读副本**：不要在里面改；升级由客户端负责。
 8. **物理各端实现不同**：Web / 微信用 Rapier、Native 用 Jolt Physics、Unity 用自带 PhysX，接口一致但数值不同；
@@ -172,7 +171,7 @@ Web 端的 UGUI 是逐节点绘制，性能预算按**节点数**算：
 }
 ```
 
-3. 用客户端「资源」页或 `npm run edit:assets` 可视化编辑（描述 / 标签 / 九宫格 / 图集 / 远程目录）。
+3. 用客户端「资源」页或 `npm run edit:assets` 可视化编辑（描述 / 标签 / 九宫格 / 图集 / 远程目录；选中 `.ugui.json` 界面配置时中间实时预览 UI、右侧直接编辑节点与组件属性并保存）。
 4. `npm run assets` 生成两端产物；客户端导出时会自动跑这一步。
 
 补充约定：

@@ -129,6 +129,25 @@ export class UnityAssets implements IAssetManager {
     return this.loadTracked(path);
   }
 
+  async loadText(path: string): Promise<string> {
+    const bridgeAny = this.bridge as PuertsBridge & {
+      LoadText?: (virtualPath: string) => string | null;
+    };
+    if (typeof bridgeAny.LoadText !== 'function') {
+      throw new Error(`[HaoTSGame] Unity 桥接缺少 LoadText，无法读取文本资产: ${path}`);
+    }
+    const text = bridgeAny.LoadText(assertResPath(path));
+    if (text === null || text === undefined) {
+      throw new Error(`[HaoTSGame] Unity Resources 中找不到文本资产: ${path}`);
+    }
+    return text;
+  }
+
+  async loadJson<T = unknown>(path: string): Promise<T> {
+    const text = await this.loadText(path);
+    return JSON.parse(text) as T;
+  }
+
   async exists(path: string): Promise<boolean> {
     return (await this.load(path)) >= 0;
   }

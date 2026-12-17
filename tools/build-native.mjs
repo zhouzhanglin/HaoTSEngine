@@ -9,7 +9,7 @@
  *   npm run build:native -- air-strike --out /tmp/air-strike-native
  */
 import { build } from 'esbuild';
-import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -176,6 +176,20 @@ if (!codeOnly) {
   await rm(dstRemote, { recursive: true, force: true });
   if (existsSync(srcRemote)) {
     await cp(srcRemote, dstRemote, { recursive: true });
+  }
+  // Native（Desktop / Android / iOS）已把 remote/ 完整打进本地 bundle/remote/；
+  // 若项目为 Web/微信配了 https:// CDN baseUrl，这里必须清空，防止 C++ 本地读文件收到 http URL 失败
+  const nativeRemoteManifest = path.join(dstAssets, 'remote.json');
+  if (existsSync(nativeRemoteManifest)) {
+    try {
+      const parsed = JSON.parse(await readFile(nativeRemoteManifest, 'utf8'));
+      if (parsed && typeof parsed === 'object' && parsed.baseUrl) {
+        parsed.baseUrl = '';
+        await writeFile(nativeRemoteManifest, JSON.stringify(parsed), 'utf8');
+      }
+    } catch {
+      // ignore malformed remote.json
+    }
   }
   // Ensure NotoSansSC fonts are available in native bundle
   const frameworkFonts = path.join(frameworkRoot, 'assets/fonts');

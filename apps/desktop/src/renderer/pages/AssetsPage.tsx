@@ -33,7 +33,7 @@ export function AssetsPage({ projectId }: { projectId: string }): JSX.Element {
         <div className="space-y-0.5">
           <h1 className="text-[16px] font-medium text-[#E6EDF3]">资源编辑</h1>
           <p className="text-[11px] text-[#5C6B7A]">
-            描述 / 标签 / AI 提示 / 九宫格 / 图集分组 / 远程 CDN 目录；保存即写入项目自己的 manifest.json。
+            描述 / 标签 / 九宫格 / 图集分组 / 远程 CDN 目录 / UGUI 界面配置（.ugui.json）可视化预览与属性编辑。
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2">

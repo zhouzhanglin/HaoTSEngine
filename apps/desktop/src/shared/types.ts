@@ -27,6 +27,7 @@ export interface ExportRecord {
     minSdk?: number;
     targetSdk?: number;
     apkPath?: string;
+    compressPng?: boolean;
   };
 }
 
@@ -139,6 +140,8 @@ export interface CreateExportReq {
   minSdk?: number;
   targetSdk?: number;
   buildApk?: boolean;
+  /** 是否对导出产物中的 PNG 图片执行无损压缩（不修改项目源 assets/） */
+  compressPng?: boolean;
 }
 
 export interface SyncAssetsReq {
@@ -230,6 +233,7 @@ export interface HaotsApi {
   };
   preview: {
     start(projectId: string): Promise<PreviewInfo>;
+    syncAssets(projectId: string): Promise<void>;
     stop(): Promise<void>;
     state(): Promise<PreviewInfo | null>;
     startNative(projectId: string, options?: { width?: number; height?: number }): Promise<NativeRunInfo>;

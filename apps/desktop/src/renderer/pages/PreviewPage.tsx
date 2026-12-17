@@ -92,6 +92,16 @@ export function PreviewPage({ projectId }: { projectId: string }): JSX.Element {
     }
   }
 
+  async function reloadPreview(): Promise<void> {
+    setError('');
+    try {
+      await api.preview.syncAssets(projectId);
+    } catch (syncError) {
+      setError(errorMessage(syncError));
+    }
+    setReloadKey((value) => value + 1);
+  }
+
   async function stop(): Promise<void> {
     await api.preview.stop();
     setInfo(null);
@@ -174,7 +184,7 @@ export function PreviewPage({ projectId }: { projectId: string }): JSX.Element {
               >
                 浏览器打开
               </Button>
-              <Button variant="ghost" icon={<RefreshCw size={13} />} onClick={() => setReloadKey((value) => value + 1)}>
+              <Button variant="ghost" icon={<RefreshCw size={13} />} onClick={() => void reloadPreview()}>
                 刷新画面
               </Button>
               <Button variant="danger" icon={<Square size={12} />} onClick={() => void stop()}>

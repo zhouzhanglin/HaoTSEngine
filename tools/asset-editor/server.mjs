@@ -55,6 +55,7 @@ const MAX_BACKUPS = 10;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -82,11 +83,11 @@ class HttpError extends Error {
   }
 }
 
-function send(res, status, body, type = 'application/json; charset=utf-8') {
+function send(res, status, body, type = 'application/json; charset=utf-8', cacheControl = 'no-store') {
   const payload = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
   res.writeHead(status, {
     'Content-Type': type,
-    'Cache-Control': 'no-store',
+    'Cache-Control': cacheControl,
     'X-Content-Type-Options': 'nosniff',
     // 端口被占用时用它判断「已经有一个编辑器实例在跑」
     'X-HaoTS-Asset-Editor': '1',
@@ -315,24 +316,49 @@ async function collectWarnings(data) {
   return warnings;
 }
 
-async function backupCurrent() {
+async function backupFile(filePath, prefix) {
+  if (!(await exists(filePath))) return;
   await mkdir(backupDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  await copyFile(manifestPath, path.join(backupDir, `manifest-${stamp}.json`));
+  await copyFile(filePath, path.join(backupDir, `${prefix}-${stamp}.json`));
 
   const files = (await readdir(backupDir))
-    .filter((name) => name.startsWith('manifest-') && name.endsWith('.json'))
+    .filter((name) => name.startsWith(`${prefix}-`) && name.endsWith('.json'))
     .sort();
   for (const old of files.slice(0, Math.max(0, files.length - MAX_BACKUPS))) {
     await unlink(path.join(backupDir, old)).catch(() => {});
   }
 }
 
+async function backupCurrent() {
+  await backupFile(manifestPath, 'manifest');
+}
+
+function validateUguiDoc(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new HttpError(400, 'UGUI 配置根节点必须是对象');
+  }
+  if (data.format !== 'haots-ugui') {
+    throw new HttpError(400, 'UGUI 配置必须包含 format: "haots-ugui"');
+  }
+  if (!data.root || typeof data.root !== 'object' || Array.isArray(data.root)) {
+    throw new HttpError(400, 'UGUI 配置必须包含 root 节点对象');
+  }
+  if (typeof data.root.name !== 'string' || data.root.name.trim().length === 0) {
+    throw new HttpError(400, 'UGUI root.name 必须是非空字符串');
+  }
+}
+
+async function saveAtomic(filePath, text) {
+  await mkdir(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp`;
+  await writeFile(tmp, text, 'utf8');
+  await rename(tmp, filePath);
+}
+
 /** 同目录临时文件 + rename，避免写一半留下坏 JSON */
 async function saveManifest(text) {
-  const tmp = `${manifestPath}.tmp`;
-  await writeFile(tmp, text, 'utf8');
-  await rename(tmp, manifestPath);
+  await saveAtomic(manifestPath, text);
 }
 
 async function scanAssets(registeredSources) {
@@ -358,10 +384,21 @@ async function scanAssets(registeredSources) {
         continue;
       }
       const info = await stat(absolute);
+      const ext = path.extname(rel).toLowerCase();
+      let isUgui = rel.toLowerCase().endsWith('.ugui.json');
+      if (!isUgui && ext === '.json' && info.size > 0 && info.size <= 512 * 1024) {
+        try {
+          const head = (await readFile(absolute, 'utf8')).slice(0, 256);
+          if (head.includes('"haots-ugui"')) isUgui = true;
+        } catch {
+          // ignore
+        }
+      }
       out.push({
         source: rel,
         size: info.size,
-        ext: path.extname(rel).toLowerCase(),
+        ext,
+        isUgui,
         registered: registeredSources.has(rel),
       });
     }
@@ -394,6 +431,11 @@ const server = createServer(async (req, res) => {
       return send(res, 200, html, MIME['.html']);
     }
 
+    if (req.method === 'GET' && pathname === '/ugui-editor.js') {
+      const js = await readFile(path.join(editorDir, 'ugui-editor.js'));
+      return send(res, 200, js, MIME['.js']);
+    }
+
     if (req.method === 'GET' && pathname === '/api/manifest') {
       return send(res, 200, await readManifest());
     }
@@ -424,6 +466,39 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { files: await scanAssets(sources) });
     }
 
+    if (req.method === 'PUT' && pathname.startsWith('/api/ugui/')) {
+      const contentType = req.headers['content-type'] ?? '';
+      if (!contentType.includes('application/json')) {
+        throw new HttpError(415, '只接受 application/json');
+      }
+      const relative = pathname.slice('/api/ugui/'.length);
+      const absolute = resolveAsset(relative);
+      if (!absolute || !absolute.toLowerCase().endsWith('.json')) {
+        throw new HttpError(400, 'UGUI 配置路径非法（必须是 assets/ 内的 .json 文件）');
+      }
+      const relNorm = path.relative(assetsRoot, absolute).replace(/\\/g, '/');
+      if (
+        relNorm === 'manifest.json' ||
+        relNorm === 'slices.json' ||
+        relNorm === 'atlas.json' ||
+        relNorm.startsWith('atlas/')
+      ) {
+        throw new HttpError(403, '不允许覆盖系统清单文件');
+      }
+      const raw = await readBody(req);
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        throw new HttpError(400, 'UGUI JSON 解析失败');
+      }
+      validateUguiDoc(data);
+      const safePrefix = 'ugui-' + relNorm.replace(/[^a-zA-Z0-9_-]+/g, '_');
+      await backupFile(absolute, safePrefix);
+      await saveAtomic(absolute, `${JSON.stringify(data, null, 2)}\n`);
+      return send(res, 200, { ok: true, source: relNorm });
+    }
+
     if (req.method === 'GET' && pathname.startsWith('/asset/')) {
       const absolute = resolveAsset(pathname.slice('/asset/'.length));
       if (!absolute || !(await exists(absolute))) {
@@ -431,7 +506,8 @@ const server = createServer(async (req, res) => {
       }
       const ext = path.extname(absolute).toLowerCase();
       const body = await readFile(absolute);
-      return send(res, 200, body, MIME[ext] ?? 'application/octet-stream');
+      const isStaticMedia = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.otf', '.ttf'].includes(ext);
+      return send(res, 200, body, MIME[ext] ?? 'application/octet-stream', isStaticMedia ? 'private, max-age=10' : 'no-store');
     }
 
     return send(res, 404, { error: 'Not found' });

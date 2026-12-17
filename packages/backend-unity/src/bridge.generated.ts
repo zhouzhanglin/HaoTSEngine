@@ -58,6 +58,7 @@ export interface GeneratedBridge {
   IsKeyReleased(code: string): boolean;
   IsPointerOverUI(): boolean;
   LoadAsset(path: string, callback: (a0: boolean, a1: number) => void): void;
+  LoadText(path: string): string;
   Log(message: string): void;
   PhysicsApplyImpulse(handle: number, x: number, y: number, z: number): void;
   PhysicsBodyCount: number;
@@ -111,6 +112,7 @@ export interface GeneratedBridge {
   SetMasterVolume(volume: number): void;
   SetMeshBillboard(id: number, enabled: boolean): void;
   SetMeshColor(id: number, color: number, metalness: number, roughness: number, opacity: number): void;
+  SetMeshData(positions: number[], uvs: number[], colors: number[], indices: number[], normalized: boolean): void;
   SetMeshEmission(id: number, color: number, path: string): void;
   SetMeshGeometry(id: number, positions: string, normals: string, uvs: string, indices: string, colors: string): void;
   SetMeshInstances(id: number, matrices: string, count: number): void;
@@ -150,7 +152,7 @@ export interface GeneratedBridge {
   UGUISetGraphicVisible(id: number, visible: boolean): void;
   UGUISetImage(id: number, type: number, fillMethod: number, fillOrigin: number, fillAmount: number, preserveAspect: boolean, borderLeft: number, borderTop: number, borderRight: number, borderBottom: number): void;
   UGUISetMaterial(id: number, name: string): void;
-  UGUISetMesh?(id: number, positions: number[], uvs: number[], colors: number[], indices: number[], normalized: boolean): void;
+  UGUISetMesh(id: number, positions: number[], uvs: number[], colors: number[], indices: number[], normalized: boolean): void;
   UGUISetOrder(id: number, order: number): void;
   UGUISetRect(id: number, x: number, y: number, width: number, height: number, pivotX: number, pivotY: number): void;
   UGUISetScale(id: number, x: number, y: number): void;

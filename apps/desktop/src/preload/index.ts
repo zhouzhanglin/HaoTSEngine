@@ -40,6 +40,7 @@ const api: HaotsApi = {
   },
   preview: {
     start: (projectId) => invoke('preview:start', projectId),
+    syncAssets: (projectId) => invoke('preview:syncAssets', projectId),
     stop: () => invoke('preview:stop'),
     state: () => invoke('preview:state'),
     startNative: (projectId, options) => invoke('preview:startNative', projectId, options),

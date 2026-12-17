@@ -1277,6 +1277,20 @@ namespace HaoTS
             callback?.Invoke(asset != null, asset != null ? resourcePath.GetHashCode() : -1);
         }
 
+        public string LoadText(string path)
+        {
+            var resourcePath = ToResourcePath(path);
+            var asset = Resources.Load<UnityEngine.TextAsset>(resourcePath);
+            if (asset == null)
+            {
+                var rawPath = path.StartsWith("res://", StringComparison.Ordinal)
+                    ? "haots/" + path.Substring(6)
+                    : "haots/" + path;
+                asset = Resources.Load<UnityEngine.TextAsset>(rawPath);
+            }
+            return asset != null ? asset.text : null;
+        }
+
         /// <summary>
         /// res:// 虚拟路径 → Unity Resources 路径。
         /// 约定：所有 HaoTS 资产都放在某个 Resources/haots/ 目录下，且不带扩展名。

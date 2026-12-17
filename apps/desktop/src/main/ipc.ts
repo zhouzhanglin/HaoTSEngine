@@ -13,6 +13,7 @@ import {
   createExport,
   exportWorkspace,
   syncAssets,
+  syncPreviewAssets,
 } from './services/exporter';
 import { getFrameworkInfo } from './services/framework';
 import { nativeRunnerState, startNativeRunner, stopNativeRunner } from './services/native-runner';
@@ -206,7 +207,12 @@ export function registerIpcHandlers(getWindow: WindowGetter): void {
   ipcMain.handle('preview:start', async (_event, id: unknown) => {
     const projectId = assertProjectId(id);
     const project = await projectPaths(projectId);
+    await syncPreviewAssets(projectId);
     return startPreview(projectId, project.gameDir);
+  });
+  ipcMain.handle('preview:syncAssets', async (_event, id: unknown) => {
+    const projectId = assertProjectId(id);
+    await syncPreviewAssets(projectId);
   });
   ipcMain.handle('preview:stop', () => stopPreview());
   ipcMain.handle('preview:state', () => previewState(getWindow()));
