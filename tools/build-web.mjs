@@ -28,7 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { kindOf } from './asset-pipeline/remote.mjs';
 import { makeFrameworkResolvePlugin } from './lib/esbuild-framework.mjs';
-import { detectPhysicsUsage } from './lib/detect-physics.mjs';
+import { detectOptionalFeatures } from './lib/detect-physics.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gamesRoot = path.join(root, 'games');
@@ -422,27 +422,56 @@ async function buildGame(game, gameDir, outDir) {
 
   const forceNoPhysics = args.includes('--no-physics');
   const forceWithPhysics = args.includes('--with-physics');
-  const physicsDetect = forceNoPhysics || forceWithPhysics ? null : await detectPhysicsUsage(gameDir);
-  const withPhysics = forceWithPhysics ? true : forceNoPhysics ? false : Boolean(physicsDetect?.used);
+  const forceNoHao2d = args.includes('--no-hao2d');
+  const forceWithHao2d = args.includes('--with-hao2d');
+  const forceNoGltf = args.includes('--no-gltf');
+  const forceWithGltf = args.includes('--with-gltf');
+  const features = await detectOptionalFeatures(gameDir);
+
+  const withPhysics = forceWithPhysics ? true : forceNoPhysics ? false : features.physics.used;
+  const withHao2d = forceWithHao2d ? true : forceNoHao2d ? false : features.hao2d.used;
+  const withGltf = forceWithGltf ? true : forceNoGltf ? false : features.gltf.used;
 
   const buildPlugins = () => {
     const plugins = [];
-    if (!withPhysics) {
+    if (!withPhysics || !withHao2d || !withGltf) {
       plugins.push({
-        name: 'haots-null-physics',
+        name: 'haots-optional-stubs',
         setup(b) {
-          b.onResolve({ filter: /^@haots\/physics-rapier(?:\/.*)?$/ }, () => ({
-            path: 'haots-null-physics',
-            namespace: 'haots-null-physics',
-          }));
-          b.onLoad({ filter: /.*/, namespace: 'haots-null-physics' }, () => ({
-            contents:
-              "import { NullPhysicsWorld } from '@haots/core';\n" +
-              'export function createRapierPhysics() { return new NullPhysicsWorld(); }\n' +
-              'export { NullPhysicsWorld as RapierPhysicsWorld };\n',
-            loader: 'js',
-            resolveDir: frameworkDir || root,
-          }));
+          if (!withPhysics) {
+            b.onResolve({ filter: /^@haots\/physics-rapier(?:\/.*)?$/ }, () => ({
+              path: 'haots-null-physics',
+              namespace: 'haots-null-physics',
+            }));
+            b.onLoad({ filter: /.*/, namespace: 'haots-null-physics' }, () => ({
+              contents:
+                "import { NullPhysicsWorld } from '@haots/core';\n" +
+                'export function createRapierPhysics() { return new NullPhysicsWorld(); }\n' +
+                'export { NullPhysicsWorld as RapierPhysicsWorld };\n',
+              loader: 'js',
+              resolveDir: frameworkDir || root,
+            }));
+          }
+          if (!withHao2d) {
+            b.onResolve({ filter: /vendor[\\/]hao2d-three\.js$/ }, () => ({
+              path: 'haots-null-hao2d',
+              namespace: 'haots-null-hao2d',
+            }));
+            b.onLoad({ filter: /.*/, namespace: 'haots-null-hao2d' }, () => ({
+              contents: 'export const Hao2dThreeRuntime = undefined;\n',
+              loader: 'js',
+            }));
+          }
+          if (!withGltf) {
+            b.onResolve({ filter: /loaders[\\/]GLTFLoader\.js$/ }, () => ({
+              path: 'haots-null-gltf',
+              namespace: 'haots-null-gltf',
+            }));
+            b.onLoad({ filter: /.*/, namespace: 'haots-null-gltf' }, () => ({
+              contents: 'export const GLTFLoader = undefined;\n',
+              loader: 'js',
+            }));
+          }
         },
       });
     }
@@ -450,12 +479,12 @@ async function buildGame(game, gameDir, outDir) {
     return plugins;
   };
 
-  if (!withPhysics && !forceNoPhysics) {
-    console.log(`[web] ${game} 未检测到物理引擎调用，已自动剔除 Rapier WASM（如需强制包含请传 --with-physics）`);
-  } else if (physicsDetect?.used) {
-    console.log(
-      `[web] ${game} 检测到物理引擎调用（${physicsDetect.hits[0].file}: ${physicsDetect.hits[0].match}），保留 Rapier 物理`,
-    );
+  const skipped = [];
+  if (!withPhysics && !forceNoPhysics) skipped.push('Rapier 物理');
+  if (!withHao2d && !forceNoHao2d) skipped.push('Hao2D');
+  if (!withGltf && !forceNoGltf) skipped.push('GLTFLoader');
+  if (skipped.length > 0) {
+    console.log(`[web] ${game} 未检测到 ${skipped.join(' / ')} 调用，已自动剔除`);
   }
 
   // --code-only：只重打代码包并替换页面里的 script 引用，资源目录与注入块原样保留

@@ -28,7 +28,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFrameworkResolvePlugin } from './lib/esbuild-framework.mjs';
-import { detectPhysicsUsage } from './lib/detect-physics.mjs';
+import { detectOptionalFeatures } from './lib/detect-physics.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /**
@@ -107,17 +107,32 @@ const libFlag = argValue('--lib', '');
 const minify = !args.includes('--no-minify');
 const forceNoPhysics = args.includes('--no-physics');
 const forceWithPhysics = args.includes('--with-physics');
-const physicsDetect = forceNoPhysics || forceWithPhysics ? null : await detectPhysicsUsage(gameDir);
-const withPhysics = forceWithPhysics ? true : forceNoPhysics ? false : Boolean(physicsDetect?.used);
+const forceNoHao2d = args.includes('--no-hao2d');
+const forceWithHao2d = args.includes('--with-hao2d');
+const forceNoGltf = args.includes('--no-gltf');
+const forceWithGltf = args.includes('--with-gltf');
+const features = await detectOptionalFeatures(gameDir);
+
+const withPhysics = forceWithPhysics ? true : forceNoPhysics ? false : features.physics.used;
+const withHao2d = forceWithHao2d ? true : forceNoHao2d ? false : features.hao2d.used;
+const withGltf = forceWithGltf ? true : forceNoGltf ? false : features.gltf.used;
+
 if (!withPhysics && !forceNoPhysics) {
   console.log('[weixin] 未检测到物理引擎调用，已自动跳过 physics/rapier.js（如需强制包含请传 --with-physics）');
-} else if (physicsDetect?.used) {
+} else if (features.physics.used) {
   console.log(
-    `[weixin] 检测到物理引擎调用（${physicsDetect.hits[0].file}: ${physicsDetect.hits[0].match}），将打包 physics/rapier.js`,
+    `[weixin] 检测到物理引擎调用（${features.physics.hits[0].file}: ${features.physics.hits[0].match}），将打包 physics/rapier.js`,
   );
 }
-/** `--no-libs`：不生成 libs 分包（Hao2D / GLTFLoader 回到主包，仅用于排查） */
-const withLibs = !args.includes('--no-libs');
+if (!withHao2d && !forceNoHao2d) {
+  console.log('[weixin] 未检测到 Hao2D 调用，已自动跳过 libs/hao2d.js（如需强制包含请传 --with-hao2d）');
+}
+if (!withGltf && !forceNoGltf) {
+  console.log('[weixin] 未检测到 glTF 模型调用，已自动跳过 libs/gltf.js（如需强制包含请传 --with-gltf）');
+}
+
+/** `--no-libs`：不生成 libs 分包；若 hao2d 与 gltf 均未使用也自动跳过整个 libs 分包 */
+const withLibs = !args.includes('--no-libs') && (withHao2d || withGltf);
 /**
  * `--split`：`game.js` 退化成几百字节的引导脚本，真正的代码在 `bundle/main.js`。
  *
@@ -356,9 +371,9 @@ async function buildMain() {
     sourcemap: false,
     logLevel: 'warning',
     define: { 'process.env.NODE_ENV': '"production"' },
-    // Hao2D / GLTFLoader 换成占位，真实产物在 libs 分包（按需 require）；
-    // --no-libs 时保留原实现（主包变大，只用于排查）
-    plugins: [...(withLibs ? [onDemandStubs()] : []), makeFrameworkResolvePlugin(frameworkRoot)],
+    // Hao2D / GLTFLoader 换成占位（有用到时放 libs 分包按需 require，未用到时彻底不打进包）；
+    // 仅显式传 --no-libs 时保留原实现进主包用于排查
+    plugins: [...(!args.includes('--no-libs') ? [onDemandStubs()] : []), makeFrameworkResolvePlugin(frameworkRoot)],
     absWorkingDir: gameDir,
     resolveExtensions: ['.ts', '.tsx', '.mjs', '.js', '.json'],
     nodePaths: [path.join(gameDir, 'node_modules'), path.join(frameworkRoot, 'node_modules')],
@@ -426,38 +441,51 @@ async function buildLibs() {
     define: { 'process.env.NODE_ENV': '"production"' },
   };
 
-  const hao2dOut = path.join(libsDir, 'hao2d.js');
-  await build({
-    ...common,
-    entryPoints: [path.join(frameworkRoot, 'tools/weixin-libs/hao2d-entry.ts')],
-    outfile: hao2dOut,
-  });
+  let hao2dSize = 0;
+  let gltfSize = 0;
+  const parts = [];
 
-  // GLTFLoader 依赖 three 的具名导出：别名到「从 globalThis.THREE 取」的垫片
-  const threeShim = path.join(cacheDir, 'three-global.js');
-  await writeFile(threeShim, await generateThreeGlobalShim(), 'utf8');
+  const hao2dOut = path.join(libsDir, 'hao2d.js');
+  if (withHao2d) {
+    await build({
+      ...common,
+      entryPoints: [path.join(frameworkRoot, 'tools/weixin-libs/hao2d-entry.ts')],
+      outfile: hao2dOut,
+    });
+    hao2dSize = (await stat(hao2dOut)).size;
+    parts.push(`Hao2D ${mib(hao2dSize)}`);
+  } else {
+    await rm(hao2dOut, { force: true });
+  }
+
   const gltfOut = path.join(libsDir, 'gltf.js');
-  await build({
-    ...common,
-    entryPoints: [path.join(frameworkRoot, 'tools/weixin-libs/gltf-entry.ts')],
-    outfile: gltfOut,
-    // 只替换精确的 `three` 说明符（alias 会把 three/xxx 也一起改写）
-    plugins: [
-      {
-        name: 'weixin-three-global',
-        setup(pluginBuild) {
-          pluginBuild.onResolve({ filter: /^three$/ }, () => ({ path: threeShim }));
+  if (withGltf) {
+    // GLTFLoader 依赖 three 的具名导出：别名到「从 globalThis.THREE 取」的垫片
+    const threeShim = path.join(cacheDir, 'three-global.js');
+    await writeFile(threeShim, await generateThreeGlobalShim(), 'utf8');
+    await build({
+      ...common,
+      entryPoints: [path.join(frameworkRoot, 'tools/weixin-libs/gltf-entry.ts')],
+      outfile: gltfOut,
+      // 只替换精确的 `three` 说明符（alias 会把 three/xxx 也一起改写）
+      plugins: [
+        {
+          name: 'weixin-three-global',
+          setup(pluginBuild) {
+            pluginBuild.onResolve({ filter: /^three$/ }, () => ({ path: threeShim }));
+          },
         },
-      },
-    ],
-  });
+      ],
+    });
+    gltfSize = (await stat(gltfOut)).size;
+    parts.push(`GLTFLoader ${mib(gltfSize)}`);
+  } else {
+    await rm(gltfOut, { force: true });
+  }
 
   await writeSubpackageEntry('libs');
-  const hao2dSize = (await stat(hao2dOut)).size;
-  const gltfSize = (await stat(gltfOut)).size;
   console.log(
-    `[weixin] 按需分包 libs/：${mib(hao2dSize + gltfSize)}` +
-      `（Hao2D ${mib(hao2dSize)} + GLTFLoader ${mib(gltfSize)}，用到才下载）`,
+    `[weixin] 按需分包 libs/：${mib(hao2dSize + gltfSize)}（${parts.join(' + ')}，用到才下载）`,
   );
   return hao2dSize + gltfSize;
 }
