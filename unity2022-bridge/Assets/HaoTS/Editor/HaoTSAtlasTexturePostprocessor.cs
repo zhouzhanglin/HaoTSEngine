@@ -10,19 +10,28 @@ namespace HaoTS.Editor
     /// UI 图集必须关掉 mipmap：缩小时会采样到相邻碎图，出现串色和九宫格边缘发虚；
     /// 同时不做 NPOT 缩放、不压缩，保证按钮/图标在原生尺寸下清晰。
     ///
-    /// 只作用于 `Assets/HaoTS/Resources/haots/atlas/` 下的 PNG，
-    /// 其它贴图（3D 资源等）完全不受影响。图集是 `npm run assets` 生成的，
-    /// 每次重新生成都会被 Unity 当成新资源导入，自动套用这里的设置。
+    /// 图集使用完整的图集导入规则。资源管线导出的独立 PNG 保留原始宽高，
+    /// 避免 UGUI Image 按被拉伸后的纹理比例布局。
     /// </summary>
     internal sealed class HaoTSAtlasTexturePostprocessor : AssetPostprocessor
     {
-        internal const string AtlasFolder = "Assets/HaoTS/Resources/haots/atlas";
+        private const string ResourceFolder = "Assets/HaoTS/Resources/haots";
+        internal const string AtlasFolder = ResourceFolder + "/atlas";
 
         private void OnPreprocessTexture()
         {
             var path = assetPath.Replace('\\', '/');
-            if (!path.StartsWith(AtlasFolder + "/", StringComparison.Ordinal)) return;
-            Apply((TextureImporter)assetImporter);
+            var importer = (TextureImporter)assetImporter;
+            if (path.StartsWith(AtlasFolder + "/", StringComparison.Ordinal))
+            {
+                Apply(importer);
+            }
+            else if (path.StartsWith(ResourceFolder + "/", StringComparison.Ordinal) &&
+                     path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) &&
+                     importer.textureShape == TextureImporterShape.Texture2D)
+            {
+                importer.npotScale = TextureImporterNPOTScale.None;
+            }
         }
 
         internal static void Apply(TextureImporter importer)
