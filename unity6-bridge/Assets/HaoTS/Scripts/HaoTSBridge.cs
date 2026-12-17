@@ -829,6 +829,22 @@ namespace HaoTS
         }
 
         /// <summary>
+        /// 设置相机透明物体排序模式：0=Default, 1=Perspective, 2=Orthographic。
+        /// 透视相机下画 2D 透明棋盘时设为 Orthographic，可按相机深度排序避免边缘前景被底板反盖。
+        /// </summary>
+        public void SetCameraTransparencySortMode(int id, int mode)
+        {
+            var camera = GetBridgeCamera(id);
+            if (camera == null) return;
+            camera.transparencySortMode = mode switch
+            {
+                1 => TransparencySortMode.Perspective,
+                2 => TransparencySortMode.Orthographic,
+                _ => TransparencySortMode.Default,
+            };
+        }
+
+        /// <summary>
         /// 相机渲染到离屏 RenderTexture；RawImage 以 `rt://<相机实体 id>` 引用。
         /// 尺寸变化时重建；width/height 传 0 表示清除（回到直接渲屏）。
         /// </summary>

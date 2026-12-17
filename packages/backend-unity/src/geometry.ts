@@ -1,11 +1,12 @@
 /**
  * 自建几何的编组：把 `MeshDesc.customGeometry` 变成 C# 能直接吃的 base64 缓冲。
  *
- * 为什么要镜像：
- *   Unity 侧 `SetTransform` 对位置做了 X 轴取反（右手系 → 左手系补偿），
- *   对称图元看不出差别，但合并后的几何是「一整块」，不跟着翻就会和别的物体左右错位。
- *   因此这里把顶点与法线的 x 取反、UV 的 u 取反，并把每个三角形的绕序反过来
- *   （镜像会翻转手性，不反绕序会看到内表面）。
+ * 坐标系与 UV 语义约定：
+ *   - Unity 侧 `SetTransform` 对位置做了 X 轴取反（右手系 → 左手系补偿），
+ *     因此这里把顶点与法线的 x 取反，并把每个三角形的绕序反过来
+ *     （镜像会翻转手性，不反绕序会看到内表面）。
+ *   - **UV 保持原值透传（不做 `1 - u` 翻转）**：游戏自定义网格常指向固定图集子区域，
+ *     顶点镜像后每个顶点的 UV 仍应采样原来的纹素位置，翻转 U 会采到图集里的其他部件。
  */
 import type { CustomGeometry, ResolvedLineDesc } from '@haots/core';
 
@@ -26,8 +27,16 @@ function encodeBase64(bytes: Uint8Array): string {
   return out;
 }
 
-function encodeFloats(values: Float32Array): string {
-  return encodeBase64(new Uint8Array(values.buffer, values.byteOffset, values.byteLength));
+export function encodeFloats(values: Float32Array | readonly number[]): string {
+  if (values.length === 0) return '';
+  const typed = values instanceof Float32Array ? values : new Float32Array(values);
+  return encodeBase64(new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength));
+}
+
+export function encodeInt32(values: Int32Array | readonly number[]): string {
+  if (values.length === 0) return '';
+  const typed = values instanceof Int32Array ? values : new Int32Array(values);
+  return encodeBase64(new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength));
 }
 
 function encodeUint32(values: Uint32Array): string {
@@ -110,19 +119,13 @@ export function encodeInstanceMatrices(matrices: Float32Array): string {
   return encodeFloats(out);
 }
 
-/** 镜像 + 反绕序后编码成四段 base64 */
+/** 镜像 + 反绕序后编码成四段 base64（UV 原值透传，保证图集子区域采样一致） */
 export function encodeCustomGeometry(geometry: CustomGeometry): EncodedGeometry {
   const { positions, normals, uvs, indices } = geometry;
   const meshVertexCount = positions.length / 3;
 
   const mirroredPositions = mirrorVectors(positions);
   const mirroredNormals = mirrorVectors(normals);
-
-  const mirroredUvs = new Float32Array(uvs.length);
-  for (let i = 0; i < uvs.length; i += 2) {
-    mirroredUvs[i] = 1 - uvs[i];
-    mirroredUvs[i + 1] = uvs[i + 1];
-  }
 
   // 镜像会翻转手性：交换每个三角形的后两个索引
   const flipped = new Uint32Array(indices.length);
@@ -135,7 +138,7 @@ export function encodeCustomGeometry(geometry: CustomGeometry): EncodedGeometry 
   return {
     positions: encodeFloats(mirroredPositions),
     normals: encodeFloats(mirroredNormals),
-    uvs: encodeFloats(mirroredUvs),
+    uvs: encodeFloats(uvs),
     indices: encodeUint32(flipped),
     // 顶点色是线性 RGB，颜色通道不参与镜像，直接透传
     colors: geometry.colors ? encodeFloats(geometry.colors) : '',

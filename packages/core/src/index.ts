@@ -89,7 +89,7 @@ export type { TrailDesc } from './components/trail';
 export { ParticleSystem, PARTICLE_STRIDE } from './components/particle-system';
 export type { ParticleDesc } from './components/particle-system';
 export { Camera } from './components/camera';
-export type { CameraDesc, CameraRenderTexture } from './components/camera';
+export type { CameraDesc, CameraRenderTexture, CameraTransparencySortMode } from './components/camera';
 export { Light, SHADOW_DISTANCE, SHADOW_MAP_SIZE } from './components/light';
 export type { LightDesc, LightType } from './components/light';
 export {

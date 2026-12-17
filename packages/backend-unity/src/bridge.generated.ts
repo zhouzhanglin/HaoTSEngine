@@ -105,6 +105,7 @@ export interface GeneratedBridge {
   SetCamera(id: number, fov: number, near: number, far: number, orthographic: boolean, clearColor: number): void;
   SetCameraLayerMask(id: number, cullingMask: number): void;
   SetCameraRenderTarget(id: number, width: number, height: number): void;
+  SetCameraTransparencySortMode(id: number, mode: number): void;
   SetEnvironment(path: string, intensity: number): boolean;
   SetHao2dEventCallback(callback: (a0: number, a1: string, a2: string) => void): void;
   SetLight(id: number, type: string, color: number, intensity: number, range: number, castShadow: boolean): void;
@@ -152,7 +153,7 @@ export interface GeneratedBridge {
   UGUISetGraphicVisible(id: number, visible: boolean): void;
   UGUISetImage(id: number, type: number, fillMethod: number, fillOrigin: number, fillAmount: number, preserveAspect: boolean, borderLeft: number, borderTop: number, borderRight: number, borderBottom: number): void;
   UGUISetMaterial(id: number, name: string): void;
-  UGUISetMesh(id: number, positions: number[], uvs: number[], colors: number[], indices: number[], normalized: boolean): void;
+  UGUISetMesh(id: number, positionsB64: string, uvsB64: string, colorsB64: string, indicesB64: string, normalized: boolean): void;
   UGUISetOrder(id: number, order: number): void;
   UGUISetRect(id: number, x: number, y: number, width: number, height: number, pivotX: number, pivotY: number): void;
   UGUISetScale(id: number, x: number, y: number): void;

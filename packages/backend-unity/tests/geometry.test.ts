@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ResolvedLineDesc } from '@haots/core';
-import { encodeInstanceMatrices, encodeLines } from '../src/geometry';
+import type { CustomGeometry, ResolvedLineDesc } from '@haots/core';
+import { encodeCustomGeometry, encodeInstanceMatrices, encodeLines } from '../src/geometry';
 
 function decodeFloats(base64: string): Float32Array {
   const binary = atob(base64);
@@ -97,5 +97,32 @@ describe('encodeLines', () => {
 
     expect(encoded.colors).toBe('');
     expect(encoded.vertexCount).toBe(2);
+  });
+});
+
+describe('encodeCustomGeometry', () => {
+  it('镜像顶点/法线 X 并翻转三角形绕序，同时保持 UV 原值不翻转（图集子区域不串图）', () => {
+    const geom: CustomGeometry = {
+      positions: new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9]),
+      normals: new Float32Array([1, 0, 0, 0, 1, 0, -1, 0, 0]),
+      uvs: new Float32Array([0.1, 0.2, 0.3, 0.4, 0.25, 0.8]),
+      indices: new Uint32Array([0, 1, 2]),
+    };
+
+    const encoded = encodeCustomGeometry(geom);
+    expect(Array.from(decodeFloats(encoded.positions))).toEqual([-1, 2, 3, -4, 5, 6, -7, 8, 9]);
+    expect(Array.from(decodeFloats(encoded.normals)).map((v) => (v === 0 ? 0 : v))).toEqual([
+      -1, 0, 0, 0, 1, 0, 1, 0, 0,
+    ]);
+
+    const uvs = decodeFloats(encoded.uvs);
+    [0.1, 0.2, 0.3, 0.4, 0.25, 0.8].forEach((expected, idx) => {
+      expect(uvs[idx]).toBeCloseTo(expected, 5);
+    });
+
+    const binary = atob(encoded.indices);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    expect(Array.from(new Uint32Array(bytes.buffer))).toEqual([0, 2, 1]);
   });
 });

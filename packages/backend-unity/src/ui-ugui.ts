@@ -9,6 +9,7 @@ import type {
   UGUIRenderNode,
 } from '@haots/core';
 import type { PuertsBridge } from './bridge';
+import { encodeFloats, encodeInt32 } from './geometry';
 
 /** 渲染模式 → Unity Canvas.renderMode 枚举序号（Overlay / Camera / WorldSpace） */
 const CANVAS_MODE_INDEX: Record<string, number> = {
@@ -26,6 +27,8 @@ const CANVAS_MODE_INDEX: Record<string, number> = {
  */
 export class UnityUGUIRenderer implements IUGUIRenderer {
   private readonly nodes = new Map<number, UGUIRenderNode>();
+  /** 逻辑父子索引：Unity 侧节点平铺挂在 Canvas 下，父级缩放变化时靠它把缩放与缩放中心级联给子树 */
+  private readonly childrenByParent = new Map<number, Set<number>>();
   /** ScreenSpaceCamera 模式的渲染相机（引擎实体 id），由 setCanvasCamera 注入 */
   private canvasCameraEntityId: number | null = null;
   /** 已下发给 C# 的最近一次「画布单位 → 屏幕像素」系数（面板缩放） */
@@ -54,19 +57,123 @@ export class UnityUGUIRenderer implements IUGUIRenderer {
     this.canvasCameraEntityId = entityId;
   }
 
+  private linkParent(id: number, parentId: number): void {
+    let set = this.childrenByParent.get(parentId);
+    if (!set) {
+      set = new Set<number>();
+      this.childrenByParent.set(parentId, set);
+    }
+    set.add(id);
+  }
+
+  private unlinkParent(id: number, parentId: number): void {
+    const set = this.childrenByParent.get(parentId);
+    if (!set) return;
+    set.delete(id);
+    if (set.size === 0) this.childrenByParent.delete(parentId);
+  }
+
+  /**
+   * 合成祖先链上的 localScale 与缩放中心（到 Canvas 为止，Canvas 自身由原生 Transform 缩放）。
+   * Unity 端节点平铺挂在 Canvas 下，合成后与 Web 端父子嵌套缩放完全一致。
+   */
+  private computeEffectiveTransform(node: UGUIRenderNode): {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    pivotX: number;
+    pivotY: number;
+    scaleX: number;
+    scaleY: number;
+  } {
+    const pivotX = node.pivot?.x ?? 0.5;
+    const pivotY = node.pivot?.y ?? 0.5;
+    const width = node.rect?.width ?? 0;
+    const height = node.rect?.height ?? 0;
+    let scaleX = node.scale?.x ?? 1;
+    let scaleY = node.scale?.y ?? 1;
+
+    if (node.type === 'canvas') {
+      return { x: 0, y: 0, width, height, pivotX, pivotY, scaleX, scaleY };
+    }
+
+    let worldPivotX = (node.rect?.x ?? 0) + pivotX * width;
+    let worldPivotY = (node.rect?.y ?? 0) + pivotY * height;
+
+    let parentId = node.parentId;
+    while (parentId >= 0) {
+      const parent = this.nodes.get(parentId);
+      if (!parent || parent.type === 'canvas') break;
+      const aScaleX = parent.scale?.x ?? 1;
+      const aScaleY = parent.scale?.y ?? 1;
+      if (aScaleX !== 1 || aScaleY !== 1) {
+        const aPivotX = (parent.rect?.x ?? 0) + (parent.pivot?.x ?? 0.5) * (parent.rect?.width ?? 0);
+        const aPivotY = (parent.rect?.y ?? 0) + (parent.pivot?.y ?? 0.5) * (parent.rect?.height ?? 0);
+        worldPivotX = aPivotX + (worldPivotX - aPivotX) * aScaleX;
+        worldPivotY = aPivotY + (worldPivotY - aPivotY) * aScaleY;
+        scaleX *= aScaleX;
+        scaleY *= aScaleY;
+      }
+      parentId = parent.parentId;
+    }
+
+    return {
+      x: worldPivotX - pivotX * width,
+      y: worldPivotY - pivotY * height,
+      width,
+      height,
+      pivotX,
+      pivotY,
+      scaleX,
+      scaleY,
+    };
+  }
+
+  private pushEffectiveTransform(node: UGUIRenderNode, pushRect: boolean, pushScale: boolean): void {
+    const eff = this.computeEffectiveTransform(node);
+    if (pushRect && node.type !== 'canvas' && node.rect) {
+      this.bridge.UGUISetRect(node.id, eff.x, eff.y, eff.width, eff.height, eff.pivotX, eff.pivotY);
+    }
+    if (pushScale) {
+      this.bridge.UGUISetScale(node.id, eff.scaleX, eff.scaleY);
+    }
+  }
+
+  private propagateDescendantsTransform(parentId: number): void {
+    const children = this.childrenByParent.get(parentId);
+    if (!children || children.size === 0) return;
+    for (const childId of children) {
+      const child = this.nodes.get(childId);
+      if (!child || child.type === 'canvas') continue;
+      this.pushEffectiveTransform(child, true, true);
+      this.propagateDescendantsTransform(childId);
+    }
+  }
+
   createNode(node: UGUIRenderNode): void {
     if (this.nodes.has(node.id)) return;
 
     this.bridge.UGUICreateNode(node.id, node.parentId, node.type, node.active);
     this.nodes.set(node.id, node);
+    this.linkParent(node.id, node.parentId);
     this.applyAll(node);
   }
 
   moveNode(id: number, parentId: number, siblingIndex: number): void {
     const node = this.nodes.get(id);
     if (!node) return;
-    node.parentId = parentId;
+    const prevParentId = node.parentId;
+    if (prevParentId !== parentId) {
+      this.unlinkParent(id, prevParentId);
+      node.parentId = parentId;
+      this.linkParent(id, parentId);
+    }
     this.bridge.UGUIMoveNode(id, parentId, siblingIndex);
+    if (prevParentId !== parentId && node.type !== 'canvas') {
+      this.pushEffectiveTransform(node, true, true);
+      this.propagateDescendantsTransform(id);
+    }
   }
 
   updateNode(id: number, changes: UGUIPropertyDiff): void {
@@ -77,6 +184,7 @@ export class UnityUGUIRenderer implements IUGUIRenderer {
       ...node,
       ...clean(changes),
     };
+    this.nodes.set(id, merged);
 
     if (changes.active !== undefined) this.bridge.UGUISetActive(id, changes.active);
     if (changes.graphicVisible !== undefined) this.bridge.UGUISetGraphicVisible(id, changes.graphicVisible);
@@ -84,21 +192,19 @@ export class UnityUGUIRenderer implements IUGUIRenderer {
     // 永远不变（Unity 端由创建序/UGUIMoveNode 维护，跨画布叠放由 canvas sortingOrder 处理）；
     // 若把全局序号塞给 UGUISetOrder（SetSiblingIndex）反而会打乱兄弟顺序。
     if (changes.canvas) this.applyCanvas(id, changes.canvas);
-    // rect / pivot 都走 UGUISetRect：pivot 决定 localScale 的缩放中心，
-    // 必须与 rect 同步摆放（C# 端 anchoredPosition 按 pivot 反推）
-    if (changes.rect || changes.pivot) {
-      this.bridge.UGUISetRect(
-        id,
-        merged.rect.x,
-        merged.rect.y,
-        merged.rect.width,
-        merged.rect.height,
-        merged.pivot?.x ?? 0.5,
-        merged.pivot?.y ?? 0.5,
-      );
-    }
-    if (changes.scale) {
-      this.bridge.UGUISetScale(id, changes.scale.x, changes.scale.y);
+    // rect / pivot / scale 统一经祖先缩放合成下发，保证弹窗等父级缩放时子节点同步围绕父 pivot 缩放
+    const rectChanged = Boolean(changes.rect || changes.pivot);
+    const scaleChanged = Boolean(changes.scale);
+    if (rectChanged || scaleChanged) {
+      this.pushEffectiveTransform(merged, rectChanged, scaleChanged);
+      const hasNonUnitScale =
+        (merged.scale?.x ?? 1) !== 1 ||
+        (merged.scale?.y ?? 1) !== 1 ||
+        (node.scale?.x ?? 1) !== 1 ||
+        (node.scale?.y ?? 1) !== 1;
+      if (merged.type !== 'canvas' && (scaleChanged || (rectChanged && hasNonUnitScale))) {
+        this.propagateDescendantsTransform(id);
+      }
     }
     if (changes.color) {
       this.bridge.UGUISetColor(
@@ -158,12 +264,13 @@ export class UnityUGUIRenderer implements IUGUIRenderer {
       const rect = changes.clipRect;
       this.bridge.UGUISetClipRect(id, rect?.x ?? 0, rect?.y ?? 0, rect?.width ?? 0, rect?.height ?? 0, rect != null);
     }
-
-    this.nodes.set(id, merged);
   }
 
   removeNode(id: number): void {
-    if (!this.nodes.has(id)) return;
+    const node = this.nodes.get(id);
+    if (!node) return;
+    this.unlinkParent(id, node.parentId);
+    this.childrenByParent.delete(id);
     this.nodes.delete(id);
     this.bridge.UGUIRemoveNode(id);
   }
@@ -183,6 +290,7 @@ export class UnityUGUIRenderer implements IUGUIRenderer {
 
   clear(): void {
     this.nodes.clear();
+    this.childrenByParent.clear();
     this.bridge.UGUIClear();
   }
 
@@ -190,19 +298,19 @@ export class UnityUGUIRenderer implements IUGUIRenderer {
     this.clear();
   }
 
-  /** 自定义 UI Mesh 下发给 C# HaoTSMeshGraphic */
+  /** 自定义 UI Mesh 下发给 C# HaoTSMeshGraphic（Base64 二进制缓冲，空串清空旧网格） */
   private applyMesh(id: number, node: UGUIRenderNode): void {
     const mesh = node.mesh;
-    if (!mesh) {
-      this.bridge.UGUISetMesh?.(id, [], [], [], [], false);
+    if (!mesh || mesh.positions.length === 0 || mesh.indices.length === 0) {
+      this.bridge.UGUISetMesh?.(id, '', '', '', '', false);
       return;
     }
     this.bridge.UGUISetMesh?.(
       id,
-      mesh.positions,
-      mesh.uvs ?? [],
-      mesh.colors ?? [],
-      mesh.indices,
+      encodeFloats(mesh.positions),
+      mesh.uvs && mesh.uvs.length > 0 ? encodeFloats(mesh.uvs) : '',
+      mesh.colors && mesh.colors.length > 0 ? encodeFloats(mesh.colors) : '',
+      encodeInt32(mesh.indices),
       mesh.coordinateSpace === 'normalized',
     );
   }
@@ -304,19 +412,7 @@ export class UnityUGUIRenderer implements IUGUIRenderer {
     if (node.canvas) this.applyCanvas(node.id, node.canvas);
     // renderOrder 不下发（见 updateNode 注释）：创建序即兄弟序
     this.bridge.UGUISetGraphicVisible(node.id, node.graphicVisible !== false);
-    if (node.type !== 'canvas' && node.rect) {
-      this.bridge.UGUISetRect(
-        node.id,
-        node.rect.x,
-        node.rect.y,
-        node.rect.width,
-        node.rect.height,
-        node.pivot?.x ?? 0.5,
-        node.pivot?.y ?? 0.5,
-      );
-    }
-    // localScale：创建时对齐一次（core 默认 (1,1)，与 Unity 初始值一致，无副作用）
-    this.bridge.UGUISetScale(node.id, node.scale?.x ?? 1, node.scale?.y ?? 1);
+    this.pushEffectiveTransform(node, true, true);
     if (node.color) {
       this.bridge.UGUISetColor(
         node.id,

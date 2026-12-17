@@ -1448,6 +1448,29 @@ btn.addComponent(new Button()).onClick.addListener(() => startGame());
 
 ### 自定义非矩形 UI 网格（`MeshGraphic`）
 
+> **坐标系与全屏特效要点（容易混淆）**：
+> - **`engine.input.viewport`**：输入/面板视口像素（受 `DESIGN_RESOLUTION` 与窗口比例影响）；
+> - **Canvas 画布单位**：`CanvasScaler` 缩放后的画布逻辑坐标（节点 `transform.rect` 的单位）；
+> - **`MeshGraphic` 局部坐标**：`coordinateSpace: 'pixel'` 时原点在**该节点自身左上角**、单位为**画布局部单位**（`coordinateSpace: 'normalized'` 时为 `0..1` 相对节点宽高）。
+> - **全屏特效（烟花 / 彩带 / 遮罩）不要用 `input.viewport.width/height` 生成顶点**：有 UI 缩放时会偏小并偏向一侧。正确做法是让特效节点四边拉伸铺满 Canvas（`anchorMin: (0,0)`、`anchorMax: (1,1)`、`sizeDelta: (0,0)`），每帧直接读取 `fxNode.transform.rect.width` 与 `fxNode.transform.rect.height` 作为顶点范围；特效结束时传空数组（`mesh.setMesh({ positions: [], indices: [] })`）即可清空网格。
+
+```ts
+// 全屏烟花/彩带节点示例（以节点实际布局尺寸生成局部顶点，适配任意分辨率与 CanvasScaler）
+const fx = engine.ugui.create('FxLayer', canvas);
+fx.transform.anchorMin.x = 0; fx.transform.anchorMin.y = 0;
+fx.transform.anchorMax.x = 1; fx.transform.anchorMax.y = 1;
+fx.transform.sizeDelta.x = 0; fx.transform.sizeDelta.y = 0;
+const mesh = fx.addComponent(new MeshGraphic());
+mesh.raycastTarget = false;
+
+// 每帧按节点真实布局宽高生成顶点（不要读 input.viewport）
+const w = fx.transform.rect.width;
+const h = fx.transform.rect.height;
+if (w > 0 && h > 0) {
+  mesh.setMesh({ positions: buildVertices(w, h), colors, indices, coordinateSpace: 'pixel' });
+}
+```
+
 `MeshGraphic` 继承自 `Graphic`，四端统一支持（Web / 微信 / Native C++ / Unity `HaoTSMeshGraphic`），天然兼容 `Mask` / `RectMask2D`、`CanvasGroup` 透明度、自定义 UI 材质与精确三角形命中检测（`raycastMesh = true`）：
 
 ```ts

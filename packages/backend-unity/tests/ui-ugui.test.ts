@@ -132,10 +132,10 @@ describe('UnityUGUIRenderer', () => {
     expect(bridge.UGUISetSprite).toHaveBeenCalledWith(3, 'res://ui/hex.png');
     expect(bridge.UGUISetMesh).toHaveBeenCalledWith(
       3,
-      [0, 0, 1, 0, 0.5, 1],
-      [0, 1, 1, 1, 0.5, 0],
-      [1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0.5],
-      [0, 1, 2],
+      'AAAAAAAAAAAAAIA/AAAAAAAAAD8AAIA/',
+      'AAAAAAAAgD8AAIA/AACAPwAAAD8AAAAA',
+      'AACAPwAAgD8AAIA/AACAPwAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAA/',
+      'AAAAAAEAAAACAAAA',
       true,
     );
 
@@ -149,10 +149,10 @@ describe('UnityUGUIRenderer', () => {
     });
     expect(bridge.UGUISetMesh).toHaveBeenLastCalledWith(
       3,
-      [10, 20, 30, 40, 50, 60],
-      [],
-      [],
-      [0, 1, 2],
+      'AAAgQQAAoEEAAPBBAAAgQgAASEIAAHBC',
+      '',
+      '',
+      'AAAAAAEAAAACAAAA',
       false,
     );
   });
@@ -375,5 +375,68 @@ describe('UnityUGUIRenderer', () => {
     renderer.updateNode(2, { pivot: { x: 0, y: 0.5 } });
     expect(bridge.UGUISetRect).toHaveBeenCalledWith(2, 10, 20, 100, 50, 0, 0.5);
     expect(bridge.UGUISetScale).toHaveBeenCalledTimes(1);
+  });
+
+  it('父节点 localScale 变化时，逻辑子节点同步合成缩放与围绕父 pivot 的位置', () => {
+    const bridge = createFakeBridge();
+    const renderer = new UnityUGUIRenderer(bridge);
+    renderer.createNode(canvasNode());
+    // 弹窗底板：中心 (540, 960)，尺寸 600×400，pivot (0.5, 0.5)
+    renderer.createNode({
+      ...imageNode(),
+      id: 2,
+      parentId: 1,
+      rect: { x: 240, y: 760, width: 600, height: 400 },
+      pivot: { x: 0.5, y: 0.5 },
+      scale: { x: 1, y: 1 },
+    });
+    // 弹窗内按钮：中心 (540, 1160)（在底板中心下方 200px），尺寸 300×100
+    renderer.createNode({
+      ...imageNode(),
+      id: 3,
+      parentId: 2,
+      rect: { x: 390, y: 1110, width: 300, height: 100 },
+      pivot: { x: 0.5, y: 0.5 },
+      scale: { x: 1, y: 1 },
+    });
+    vi.mocked(bridge.UGUISetRect).mockClear();
+    vi.mocked(bridge.UGUISetScale).mockClear();
+
+    renderer.updateNode(2, { scale: { x: 0.5, y: 0.5 } });
+
+    expect(bridge.UGUISetScale).toHaveBeenCalledWith(2, 0.5, 0.5);
+    // 子按钮中心应缩到 960 + 200 * 0.5 = 1060 → top-left y = 1060 - 50 = 1010
+    expect(bridge.UGUISetRect).toHaveBeenCalledWith(3, 390, 1010, 300, 100, 0.5, 0.5);
+    expect(bridge.UGUISetScale).toHaveBeenCalledWith(3, 0.5, 0.5);
+  });
+
+  it('MeshGraphic 通过 Base64 二进制协议下发，空网格传空串清空', () => {
+    const bridge = createFakeBridge();
+    const renderer = new UnityUGUIRenderer(bridge);
+    renderer.createNode(canvasNode());
+    renderer.createNode({
+      ...imageNode(),
+      id: 4,
+      parentId: 1,
+      type: 'mesh',
+      mesh: {
+        positions: [0, 0, 100, 0, 50, 100],
+        indices: [0, 1, 2],
+        coordinateSpace: 'pixel',
+        version: 1,
+      },
+    });
+
+    const firstCall = vi.mocked(bridge.UGUISetMesh).mock.calls[0];
+    expect(firstCall[0]).toBe(4);
+    expect(typeof firstCall[1]).toBe('string');
+    expect((firstCall[1] as string).length).toBeGreaterThan(0);
+    expect(typeof firstCall[4]).toBe('string');
+    expect((firstCall[4] as string).length).toBeGreaterThan(0);
+    expect(firstCall[5]).toBe(false);
+
+    vi.mocked(bridge.UGUISetMesh).mockClear();
+    renderer.updateNode(4, { mesh: { positions: [], indices: [], coordinateSpace: 'pixel', version: 2 } });
+    expect(bridge.UGUISetMesh).toHaveBeenCalledWith(4, '', '', '', '', false);
   });
 });

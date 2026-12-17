@@ -125,6 +125,8 @@ npm run client:dev
 - **iOS (Xcode)**：增量同步只更新 `<out>/bundle/`，不覆盖 `HaoGame.xcodeproj` 与签名配置；点击「Xcode 打开」直接拉起 `HaoGame.xcodeproj`（真机与模拟器均走 Metal GPU 加速）。
 - **Android (Studio)**：内置预编译 Release 版 `libmain.so`（`arm64-v8a`），导出和直接「生成 APK」均**无需 NDK / CMake / Ninja**；可在设置页指定「JDK 路径（推荐 JDK 17）」「Android SDK 路径」（留空自动探测，NDK 路径仅作可选），增量同步只更新 `<out>/app/src/main/assets/bundle/`。
 
+Unity 首次导出使用客户端内置的 C# 模板和 TypeScript 后端。框架升级包含 C# 桥接变化时（例如 `UGUISetMesh` 改用 Base64 字符串），请用新版客户端重新导出。已有工程的「同步」只重打 JS 包并同步资源，C# 脚本仍来自该工程导出时使用的模板。
+
 脚本层对应 `--assets-only`（只资源）与 `--code-only`（只代码），客户端「同步」两者都跑。
 
 ### Native 原生运行器（`hao_runner`）按平台分发

@@ -546,6 +546,15 @@ export class UnityScene extends SceneBase {
     if (desc.cullingMask !== undefined) {
       this.callOptional('SetCameraLayerMask', entityId, desc.cullingMask);
     }
+    if (desc.transparencySortMode !== undefined) {
+      const sortModeIndex =
+        desc.transparencySortMode === 'perspective'
+          ? 1
+          : desc.transparencySortMode === 'orthographic'
+            ? 2
+            : 0;
+      this.callOptional('SetCameraTransparencySortMode', entityId, sortModeIndex);
+    }
     if (desc.renderTexture) {
       this.callOptional(
         'SetCameraRenderTarget',

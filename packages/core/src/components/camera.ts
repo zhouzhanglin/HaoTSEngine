@@ -6,6 +6,17 @@ export interface CameraRenderTexture {
   height: number;
 }
 
+/**
+ * 透明物体排序模式（对应 Unity Camera.transparencySortMode）。
+ *
+ * - `default`：跟随投影模式（透视按到相机欧氏距离，正交按相机朝向深度）；
+ * - `perspective`：强制按到相机的欧氏距离排序；
+ * - `orthographic`：保留透视投影的同时，强制按相机前向深度（view-space Z）排序。
+ *   用 3D 透明网格拼 2D 棋盘/卡片时推荐设为 `orthographic`，避免边缘前景物体因到相机
+ *   斜距更远而被后方大底板反盖。
+ */
+export type CameraTransparencySortMode = 'default' | 'perspective' | 'orthographic';
+
 export interface CameraDesc {
   /** 垂直视场角（度），透视相机 */
   fov?: number;
@@ -30,6 +41,8 @@ export interface CameraDesc {
    * 缺省 = 直接渲到屏幕。给了它就不再占用主画面。
    */
   renderTexture?: CameraRenderTexture;
+  /** 透明物体排序模式（默认 `default`） */
+  transparencySortMode?: CameraTransparencySortMode;
 }
 
 /**

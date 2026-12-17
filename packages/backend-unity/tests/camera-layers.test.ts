@@ -86,6 +86,20 @@ describe('UnityScene 渲染层 / RenderTexture 下发', () => {
     expect(calls.objectLayer).toHaveLength(0);
   });
 
+  it('Camera.transparencySortMode 走 SetCameraTransparencySortMode（default=0 / perspective=1 / orthographic=2）', () => {
+    const sortCalls: Array<{ id: number; mode: number }> = [];
+    const { bridge } = createFakeBridge();
+    (bridge as unknown as Record<string, unknown>).SetCameraTransparencySortMode = (id: number, mode: number) => {
+      sortCalls.push({ id, mode });
+    };
+    const scene = new UnityScene(bridge);
+
+    const cam = scene.createEntity('cam');
+    cam.addComponent(new Camera({ fov: 45, transparencySortMode: 'orthographic' }));
+
+    expect(sortCalls).toEqual([{ id: cam.id, mode: 2 }]);
+  });
+
   it('旧桥没有新方法时静默降级，不抛错', () => {
     // 全方法 Proxy，但三个新方法（SetObjectLayer 等）不存在 = 模拟旧桥程序集
     const missing = new Set(['SetObjectLayer', 'SetCameraLayerMask', 'SetCameraRenderTarget']);

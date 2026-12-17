@@ -155,7 +155,11 @@ namespace HaoTS
 
                 if (type == "image") node.Go.AddComponent<Image>();
                 else if (type == "rawImage") node.Go.AddComponent<RawImage>();
-                else if (type == "mesh") node.Go.AddComponent<HaoTSMeshGraphic>();
+                else if (type == "mesh")
+                {
+                    if (node.Go.GetComponent<CanvasRenderer>() == null) node.Go.AddComponent<CanvasRenderer>();
+                    node.Go.AddComponent<HaoTSMeshGraphic>();
+                }
                 // 文本用 TextMeshPro：只有 SDF 才有「贴合字形、随字号缩放」的真描边
                 else if (type == "text") node.Go.AddComponent<TextMeshProUGUI>();
             }
@@ -241,22 +245,10 @@ namespace HaoTS
             if (!_uguiNodes.TryGetValue(id, out var node) || node.Go == null) return;
             var color = new Color(r, g, b, a);
 
-            var image = node.Go.GetComponent<Image>();
-            if (image != null)
-            {
-                image.color = color;
-                return;
-            }
-
-            var rawImage = node.Go.GetComponent<RawImage>();
-            if (rawImage != null)
-            {
-                rawImage.color = color;
-                return;
-            }
-
-            var text = node.Go.GetComponent<TMP_Text>();
-            if (text != null) text.color = color;
+            // Graphic 是 Image / RawImage / TMP_Text / HaoTSMeshGraphic 的公共基类，
+            // 统一写 Graphic.color，避免自定义 MeshGraphic 漏掉染色与 CanvasGroup 淡入
+            var graphic = node.Go.GetComponent<Graphic>();
+            if (graphic != null) graphic.color = color;
         }
 
         /// <summary>RawImage / MeshGraphic 贴图（Texture 而非 Sprite，不做九宫格/填充）</summary>
@@ -1135,13 +1127,45 @@ namespace HaoTS
             }
         }
 
-        /// <summary>自定义 UI 网格数据下发（MeshGraphic → HaoTSMeshGraphic）</summary>
-        public void UGUISetMesh(int id, float[] positions, float[] uvs, float[] colors, int[] indices, bool normalized)
+        private static float[] DecodeFloatArray(string base64)
+        {
+            if (string.IsNullOrEmpty(base64)) return null;
+            var bytes = System.Convert.FromBase64String(base64);
+            var count = bytes.Length / 4;
+            if (count == 0) return null;
+            var result = new float[count];
+            System.Buffer.BlockCopy(bytes, 0, result, 0, count * 4);
+            return result;
+        }
+
+        private static int[] DecodeInt32Array(string base64)
+        {
+            if (string.IsNullOrEmpty(base64)) return null;
+            var bytes = System.Convert.FromBase64String(base64);
+            var count = bytes.Length / 4;
+            if (count == 0) return null;
+            var result = new int[count];
+            System.Buffer.BlockCopy(bytes, 0, result, 0, count * 4);
+            return result;
+        }
+
+        /// <summary>
+        /// 自定义 UI 网格数据下发（MeshGraphic → HaoTSMeshGraphic）。
+        /// 沿用 3D 动态网格的 Base64 二进制协议（Float32Array / Int32Array），
+        /// 避免 Puerts V8 将普通 JS 数组封送给 C# float[]/int[] 时丢数据；
+        /// 传空串即清空旧网格。
+        /// </summary>
+        public void UGUISetMesh(int id, string positionsB64, string uvsB64, string colorsB64, string indicesB64, bool normalized)
         {
             if (!_uguiNodes.TryGetValue(id, out var node) || node.Go == null) return;
             var meshGraphic = node.Go.GetComponent<HaoTSMeshGraphic>();
             if (meshGraphic == null) return;
-            meshGraphic.SetMeshData(positions, uvs, colors, indices, normalized);
+            meshGraphic.SetMeshData(
+                DecodeFloatArray(positionsB64),
+                DecodeFloatArray(uvsB64),
+                DecodeFloatArray(colorsB64),
+                DecodeInt32Array(indicesB64),
+                normalized);
         }
 
         private static void ResetUGuiRect(RectTransform rect)
@@ -1196,6 +1220,7 @@ namespace HaoTS
     /// 自定义非矩形 UI 网格组件（对应 TS core 的 MeshGraphic）。
     /// 继承 MaskableGraphic，天然支持 Unity UGUI 的 Mask / RectMask2D / CanvasGroup / 合批与自定义 UI 材质。
     /// </summary>
+    [RequireComponent(typeof(CanvasRenderer))]
     public sealed class HaoTSMeshGraphic : MaskableGraphic
     {
         private Texture _texture;

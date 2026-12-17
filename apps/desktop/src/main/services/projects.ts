@@ -17,7 +17,7 @@ import { getFrameworkInfo, requireFrameworkRoot } from './framework';
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 /** 项目模板版本：README/AGENTS 带同名标记，客户端升级时覆盖旧模板 */
-const TEMPLATE_VERSION = 6;
+const TEMPLATE_VERSION = 7;
 
 /**
  * 项目注册表：记录「项目 ID → 绝对路径」。
@@ -333,7 +333,11 @@ async function copyFrameworkScaffold(project: ProjectPaths): Promise<void> {
     const docsDir = path.join(project.dir, 'docs');
     await mkdir(docsDir, { recursive: true });
     const docsTarget = path.join(docsDir, 'FRAMEWORK.md');
-    if (refresh || !existsSync(docsTarget)) await copyFile(frameworkReadme, docsTarget);
+    const [source, current] = await Promise.all([
+      readFile(frameworkReadme, 'utf8'),
+      readFile(docsTarget, 'utf8').catch(() => ''),
+    ]);
+    if (source !== current) await writeFile(docsTarget, source, 'utf8');
   }
 
   for (const file of ['tsconfig.base.json', 'tsconfig.json']) {
