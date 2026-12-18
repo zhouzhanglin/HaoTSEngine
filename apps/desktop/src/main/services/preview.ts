@@ -41,7 +41,7 @@ function viteBin(framework: string): string {
 export async function startPreview(projectId: string, gameDir: string, startPort = 5180): Promise<PreviewInfo> {
   stopPreview();
   const framework = requireFrameworkRoot();
-  const bin = viteBin(framework);
+  viteBin(framework);
 
   // 确保项目根 node_modules 软链接指向当前客户端的 framework/node_modules，
   // 避免从旧版安装包/其他路径切换过来时被 Vite server.fs.allow 拦截 403 导致黑屏
@@ -59,7 +59,7 @@ export async function startPreview(projectId: string, gameDir: string, startPort
     }
   }
 
-  const viteArgs = [bin, '--host', '0.0.0.0', '--port', String(startPort)];
+  const viteArgs = [path.join(framework, 'tools/preview-server.mjs'), String(startPort)];
   if (relinked) viteArgs.push('--force');
 
   const child = spawn(process.execPath, viteArgs, {

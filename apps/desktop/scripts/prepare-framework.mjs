@@ -10,7 +10,6 @@
  *     tools/                      # 全部构建 / 资产脚本（含 project-template）
  *     node_modules/               # 构建与预览依赖（esbuild / vite / three …）
  *     assets/fonts + manifest.json
- *     weixin/                     # 微信工程模板（不含构建产物）
  *
  * 用法：
  *   node apps/desktop/scripts/prepare-framework.mjs
@@ -39,7 +38,10 @@ const outDir = path.resolve(valueOf('--out', path.join(appDir, 'resources/framew
 const skipNodeModules = args.includes('--skip-node-modules');
 const nativeRunnerArg = valueOf('--native-runner', '');
 const defaultRunnerName = process.platform === 'win32' ? 'hao_runner.exe' : 'hao_runner';
-const defaultNativeRunner = path.resolve(root, '../HaoEngineCpp/build', defaultRunnerName);
+const nativeRunnerCandidates = ['build', 'build-astc'].map((dir) =>
+  path.resolve(root, '../HaoEngineCpp', dir, defaultRunnerName));
+const hasAstcSupport = async (file) =>
+  existsSync(file) && (await readFile(file)).includes(Buffer.from('Cannot read ASTC texture'));
 /**
  * 默认**覆盖更新**：不清空目标目录，避免一次删除数万文件（也兼容只读/回收站受限的环境）。
  * 需要完全重建时加 `--fresh`。
@@ -65,7 +67,7 @@ function fail(message) {
 async function copyFrameworkCore() {
   const filter = makeFrameworkFilter();
   // packages / tools / assets 逐个复制：它们各自有排除规则（assets 只留字体）
-  for (const dir of ['packages', 'tools', 'assets', 'weixin']) {
+  for (const dir of ['packages', 'tools', 'assets']) {
     const from = path.join(root, dir);
     if (!existsSync(from)) fail(`缺少 ${dir}/`);
     await copyTree(from, path.join(outDir, dir), {
@@ -97,8 +99,16 @@ async function copyNodeModules() {
 
 
 async function copyNativeRunner() {
-  const src = nativeRunnerArg ? path.resolve(nativeRunnerArg) : defaultNativeRunner;
-  if (!existsSync(src)) return '';
+  const candidates = nativeRunnerArg ? [path.resolve(nativeRunnerArg)] : nativeRunnerCandidates;
+  let src = '';
+  for (const candidate of candidates) {
+    if (await hasAstcSupport(candidate)) { src = candidate; break; }
+  }
+  if (!src) {
+    if (nativeRunnerArg) fail('指定的 native runner 缺少 ASTC 支持，请重新编译 HaoEngineCpp');
+    console.warn('[prepare-framework] 未找到支持 ASTC 的 native runner，请编译 HaoEngineCpp 后传 --native-runner');
+    return '';
+  }
   const destDir = path.join(outDir, 'native-runner');
   await mkdir(destDir, { recursive: true });
   const dest = path.join(destDir, path.basename(src));

@@ -30,16 +30,6 @@ ExportedObj/
 # 资产管线把源资产复制到各示例的 public 目录（可重新生成）
 games/*/public/assets/
 
-# 微信小游戏产物（npm run build:weixin 生成）
-# config.json / game.json / project.config.json 是工程配置，要入库；game.js 与分包是产物
-weixin/game.js
-weixin/assets/
-weixin/physics/
-weixin/libs/
-weixin/bundle/
-# 开发者工具的本机私有设置（含个人 appid、编译条件）
-weixin/project.private.config.json
-
 # 图集产物（npm run assets 生成：assets/atlas/*.png 与 assets/atlas.json）
 assets/atlas/
 assets/atlas.json
@@ -50,7 +40,6 @@ playwright-report/
 
 # 远程资源产物（CDN 上传用，由 npm run assets 生成）
 games/*/public/remote/
-weixin/remote/
 
 # Web 生产构建产物
 dist/

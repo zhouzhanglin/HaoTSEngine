@@ -38,9 +38,14 @@ export function getProcessRssBytes(pid?: number): Promise<number | undefined> {
 
 export async function getWebPreviewMemory(
   _window: BrowserWindow | null,
-  _previewUrl: string,
+  previewUrl: string,
   vitePid?: number,
 ): Promise<PreviewMemoryStats> {
   const serverRssBytes = await getProcessRssBytes(vitePid);
-  return serverRssBytes === undefined ? {} : { serverRssBytes };
+  let metrics: PreviewMemoryStats = {};
+  try {
+    const response = await fetch(new URL('/__haots_preview_metrics', previewUrl), { signal: AbortSignal.timeout(1000) });
+    if (response.ok) metrics = await response.json() as PreviewMemoryStats;
+  } catch { /* 预览关闭或页面尚未上报 */ }
+  return { ...metrics, serverRssBytes };
 }

@@ -1286,7 +1286,7 @@
                  <span class="k">CDN 基址</span>
                  <input id="f-remote-base" placeholder="https://cdn.example.com/haots（留空 = 同源相对路径）" value="${esc(remoteBase)}" />
                </div>
-               <p class="hint">根目录本身不能设远程，这里是<b>全局基址</b>：所有远程资源都拼在它后面。微信端还可用 <span class="mono">weixin/config.json</span> 的 <span class="mono">remoteBase</span> 覆盖。</p>
+               <p class="hint">根目录本身不能设远程，这里是<b>全局基址</b>：所有远程资源都拼在它后面。微信端还可用 <span class="mono">微信导出目录/config.json</span> 的 <span class="mono">remoteBase</span> 覆盖。</p>
                <p class="hint">${
                  remoteDirs().length
                    ? '已设远程的目录：' +

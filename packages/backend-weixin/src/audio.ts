@@ -16,6 +16,9 @@ export class WeixinAudio implements IAudio {
   private readonly clips = new Map<number, WxInnerAudioLike>();
   private nextHandle = 1;
   private masterVolume = 1;
+  private generation = 0;
+  private readonly volumes = new Map<number, number>();
+  private readonly loops = new Set<number>();
 
   constructor(private readonly baseUrl = assetBase()) {}
 
@@ -26,7 +29,14 @@ export class WeixinAudio implements IAudio {
 
   async play(path: string, options: PlayOptions = {}): Promise<number> {
     // 游戏可能在 boot 之前就播音频：先确保清单就绪（幂等、有缓存）
+    const generation = this.generation;
     await loadRemoteManifest();
+    if (generation !== this.generation) return -1;
+    if (this.clips.size >= 8) {
+      const victim = [...this.clips.keys()].find(handle => !this.loops.has(handle));
+      if (victim === undefined) return -1;
+      this.stop(victim);
+    }
     const wx = getWx();
     const context = wx.createInnerAudioContext();
     context.src = this.url(path);
@@ -36,22 +46,24 @@ export class WeixinAudio implements IAudio {
 
     const handle = this.nextHandle++;
     this.clips.set(handle, context);
+    this.volumes.set(handle, Math.max(0, Math.min(1, options.volume ?? 1)));
+    if (context.loop) this.loops.add(handle);
 
     context.onEnded(() => {
       if (context.loop) return;
-      this.clips.delete(handle);
-      context.destroy();
+      this.stop(handle);
     });
     context.onError?.((error) => {
       console.warn(`[HaoTSGame] 音频播放失败 ${path}: ${error?.errMsg ?? error}`);
-      this.clips.delete(handle);
-      context.destroy();
+      this.stop(handle);
     });
 
     try {
       context.play();
     } catch (error) {
+      this.stop(handle);
       console.warn(`[HaoTSGame] 音频播放异常 ${path}`, error);
+      return -1;
     }
     return handle;
   }
@@ -60,16 +72,19 @@ export class WeixinAudio implements IAudio {
     const context = this.clips.get(handle);
     if (!context) return;
     this.clips.delete(handle);
+    this.volumes.delete(handle);
+    this.loops.delete(handle);
     context.stop();
     context.destroy();
   }
 
   stopAll(): void {
+    this.generation++;
     for (const handle of [...this.clips.keys()]) this.stop(handle);
   }
 
   setMasterVolume(volume: number): void {
     this.masterVolume = Math.max(0, Math.min(1, volume));
-    for (const context of this.clips.values()) context.volume = this.masterVolume;
+    for (const [handle, context] of this.clips) context.volume = (this.volumes.get(handle) ?? 1) * this.masterVolume;
   }
 }

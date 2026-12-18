@@ -145,6 +145,9 @@ export interface ExportRunResult {
 }
 
 export interface PreviewMemoryStats {
+  /** Three.js 当前纹理和几何体数量 */
+  textureCount?: number;
+  geometryCount?: number;
   /** Web 游戏 iframe 内的 JS 堆已用内存（字节） */
   jsHeapUsedBytes?: number;
   /** Web 游戏 iframe 内的 JS 堆总分配内存（字节） */

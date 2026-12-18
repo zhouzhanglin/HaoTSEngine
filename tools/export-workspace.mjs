@@ -13,7 +13,6 @@
  *   <out>/
  *     packages/ tools/ node_modules/
  *     assets/                 # 框架字体 + 项目独立资源（项目 manifest 覆盖）
- *     weixin/
  *     games/<slug>/           # 项目的 game 目录
  *     package.json            # 生成的最小脚本集
  */
@@ -88,7 +87,7 @@ async function main() {
   }
   await mkdir(out, { recursive: true });
 
-  for (const dir of ['packages', 'tools', 'assets', 'weixin']) {
+  for (const dir of ['packages', 'tools', 'assets']) {
     const from = path.join(framework, dir);
     if (!existsSync(from)) fail(`内置框架缺少 ${dir}/`);
     console.log(`[workspace-export] ${dir}/`);

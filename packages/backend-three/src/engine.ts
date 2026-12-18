@@ -353,6 +353,7 @@ export function createThreeEngine(options: ThreeEngineOptions = {}): ThreeEngine
   resizeObserver.observe(container);
   window.addEventListener('resize', resize);
 
+  let nextPreviewMetricsAt = 0;
   const parts: EngineParts = {
     scene,
     input,
@@ -391,6 +392,14 @@ export function createThreeEngine(options: ThreeEngineOptions = {}): ThreeEngine
       // 原样呈现到画布
       renderer.setRenderTarget(null);
       renderer.render(presentScene, blitCamera);
+      const report = (globalThis as { __HAOTS_PREVIEW_METRICS__?: (metrics: { textureCount: number; geometryCount: number }) => void }).__HAOTS_PREVIEW_METRICS__;
+      if (report) {
+        const now = performance.now();
+        if (now >= nextPreviewMetricsAt) {
+          nextPreviewMetricsAt = now + 1000;
+          report({ textureCount: renderer.info.memory.textures, geometryCount: renderer.info.memory.geometries });
+        }
+      }
     },
     onDispose: () => {
       running = false;

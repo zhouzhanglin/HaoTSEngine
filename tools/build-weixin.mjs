@@ -1,9 +1,9 @@
 /**
  * 把 `games/<游戏>/src/weixin/main.ts` 打包成微信小游戏工程（对标 `build-unity.mjs`）。
  *
- * 产物布局（默认 `weixin/`，可直接用微信开发者工具「导入项目」打开）：
+ * 产物布局（默认 `dist/weixin/<游戏>/`，可直接用微信开发者工具「导入项目」打开）：
  *
- *   weixin/
+ *   dist/weixin/<游戏>/
  *     game.js             主包：游戏 + three 渲染件（**不含 Rapier**）
  *     game.json           生成物：竖屏、分包声明
  *     project.config.json 生成物：appid / compileType=game
@@ -14,7 +14,7 @@
  *   node tools/build-weixin.mjs air-strike
  *   node tools/build-weixin.mjs air-strike --cdn https://cdn.example.com/air-strike
  *   node tools/build-weixin.mjs air-strike --remote-base https://cdn.example.com/haots
- *     （只把 manifest 里标为远程的目录复制到 weixin/remote/，本地资源仍在 assets 分包）
+ *     （只把 manifest 里标为远程的目录复制到输出目录的 remote/，本地资源仍在 assets 分包）
  *   node tools/build-weixin.mjs air-strike --no-physics     # 确定不用物理
  *   node tools/build-weixin.mjs air-strike --out /tmp/wx    # 换个输出目录
  *
@@ -97,7 +97,7 @@ const assetsOnly = args.includes('--assets-only');
 /** 只重打 game.js：资源分包 / 工程配置 / 其它分包都不动（客户端「同步代码」用） */
 const codeOnly = args.includes('--code-only');
 
-const outDir = path.resolve(root, argValue('--out', 'weixin'));
+const outDir = path.resolve(root, argValue('--out', path.join('dist', 'weixin', game)));
 const cdn = argValue('--cdn', '');
 /** 远程资源（manifest 里 remote.dirs 标记的目录）的 CDN 基址；等价于 config.json 的 remoteBase */
 const remoteBaseFlag = argValue('--remote-base', '');
@@ -144,9 +144,15 @@ const split = args.includes('--split');
 
 // 用户配置（入库、可手改）：appid / retina / 引擎默认项 / 启动 loading。
 await mkdir(outDir, { recursive: true });
+const templateDir = path.join(frameworkRoot, 'tools/project-template/weixin');
+for (const file of ['loading.png', 'README.md']) {
+  const source = path.join(templateDir, file);
+  const target = path.join(outDir, file);
+  if (!existsSync(target) && existsSync(source)) await cp(source, target);
+}
 const userConfig = await readUserConfig();
 
-// `--remote-base <url>`：写进 weixin/config.json（配置只有一处来源，不往 game.js 里塞域名）
+// `--remote-base <url>`：写进输出目录的 config.json（配置只有一处来源，不往 game.js 里塞域名）
 if (remoteBaseFlag) {
   const configFile = path.join(outDir, 'config.json');
   const next = { ...userConfig, remoteBase: remoteBaseFlag.replace(/\/+$/, '') };
@@ -180,7 +186,7 @@ const appidSource = appidFlag
       : '默认';
 
 // appid 属于工程配置，不注入 game.js（避免出现在游戏包里）。
-// remoteBase 同理：**只**从 weixin/config.json 读（改了重新编译即可），
+// remoteBase 同理：**只**从输出目录的 config.json 读（改了重新编译即可），
 // 写死在 game.js 里既容易和线上 CDN 不一致，也把域名带进了代码包。
 const runtimeConfigFile = { ...userConfig };
 delete runtimeConfigFile.appid;
@@ -217,11 +223,13 @@ async function readUserConfig() {
     antialias: false,
     shadows: false,
     fontWeight: 'auto',
-    // 底图放在 weixin/loading.png（主包内）；没有这张图时只会显示纯色背景 + 进度条
+    // 底图放在输出目录的 loading.png（主包内）；没有这张图时只会显示纯色背景 + 进度条
     loading: { image: 'loading.png', minDurationMs: 800, fadeMs: 300 },
   };
 
   const file = path.join(outDir, 'config.json');
+  const template = path.join(templateDir, 'config.json');
+  if (!existsSync(file) && existsSync(template)) await cp(template, file);
   if (!existsSync(file)) {
     await writeFile(file, `${JSON.stringify(DEFAULT_USER_CONFIG, null, 2)}\n`, 'utf8');
     console.log(`[weixin] 已生成 ${file}（retina 默认关闭；改这里后重新构建生效）`);
@@ -542,7 +550,7 @@ async function readRemoteBaseFromManifest() {
 }
 
 /**
- * 远程资源（manifest 里 `remote.dirs` 标记的目录）：`public/remote` → `weixin/remote`。
+ * 远程资源（manifest 里 `remote.dirs` 标记的目录）：`public/remote` → 输出目录的 `remote`。
  *
  * 这些文件**不进 game.json 分包、也不计入包体**，需要整体上传 CDN；
  * 运行时通过 `assets/remote.json` 的映射 + `remoteBase` 基址访问。
@@ -565,7 +573,7 @@ async function copyRemoteAssets() {
     String(userConfig.remoteBase ?? '').trim() || (await readRemoteBaseFromManifest());
   if (!configured) {
     console.warn(
-      '[weixin] 远程资源缺少 CDN 基址：请在 weixin/config.json 填 remoteBase，' +
+      '[weixin] 远程资源缺少 CDN 基址：请在输出目录的 config.json 填 remoteBase，' +
         '或构建时加 --remote-base <url>；否则运行时会按同源 remote/ 取，真机上会 404',
     );
   }

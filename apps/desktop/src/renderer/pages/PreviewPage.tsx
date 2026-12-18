@@ -284,10 +284,16 @@ export function PreviewPage({ projectId }: { projectId: string }): JSX.Element {
               mono
             />
             <Row
-              label="渲染 / GPU 内存"
-              value={formatPairMemory(info?.memory?.rendererWorkingSetBytes, info?.memory?.gpuWorkingSetBytes)}
+              label="纹理 / 几何体"
+              value={info?.memory?.textureCount !== undefined && info.memory.geometryCount !== undefined
+                ? `${info.memory.textureCount} / ${info.memory.geometryCount}` : '—'}
               mono
             />
+            <Row label="Vite 内存" value={formatBytes(info?.memory?.serverRssBytes)} mono />
+            {info && info.memory?.jsHeapUsedBytes === undefined ? (
+              <p className="text-[11px] text-[#5C6B7A]">当前 WebView 未提供 JS 堆统计。</p>
+            ) : null}
+            <p className="text-[11px] text-[#5C6B7A]">纹理和几何体为渲染资源数量。</p>
             <Row label="Native 窗口" value={nativeInfo ? `运行中 (${nativeInfo.pid ?? '—'})` : '未启动'} ok={Boolean(nativeInfo)} />
             <Row label="Native 内存" value={formatBytes(nativeInfo?.memoryRssBytes)} mono />
             <Row label="地址" value={info?.url ?? '—'} mono />
@@ -334,11 +340,6 @@ function formatHeap(used?: number, total?: number): string {
   const usedStr = formatBytes(used);
   if (!total || !Number.isFinite(total) || total <= 0) return usedStr;
   return `${usedStr} / ${formatBytes(total)}`;
-}
-
-function formatPairMemory(rendererBytes?: number, gpuBytes?: number): string {
-  if (!rendererBytes && !gpuBytes) return '—';
-  return `${formatBytes(rendererBytes)} / ${formatBytes(gpuBytes)}`;
 }
 
 function Row({ label, value, ok, mono }: { label: string; value: string; ok?: boolean; mono?: boolean }): JSX.Element {

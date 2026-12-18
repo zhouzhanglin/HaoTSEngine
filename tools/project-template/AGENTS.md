@@ -1,4 +1,4 @@
-<!-- haots-template: 13 -->
+<!-- haots-template: 14 -->
 # __NAME__ 开发约定
 
 - 游戏逻辑放在 `games/__SLUG__/src/`，通过 `@haots/core` 使用引擎接口。

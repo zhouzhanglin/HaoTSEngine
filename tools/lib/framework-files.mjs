@@ -24,15 +24,6 @@ export const FRAMEWORK_EXCLUDED_PATHS = [
 /** `assets/` 下只带 UI 字体与清单（游戏素材归项目自己） */
 export const FRAMEWORK_ASSET_ALLOW = /^assets\/(fonts($|\/)|manifest\.json$)/;
 
-/** `weixin/` 里属于构建产物的内容 */
-export const WEIXIN_OUTPUT_PATHS = [
-  'assets',
-  'remote',
-  'physics',
-  'node_modules',
-  'game.js',
-];
-
 /** 框架根过滤：`rel` 相对仓库根 */
 export function makeFrameworkFilter() {
   return (rel) => {
@@ -41,10 +32,6 @@ export function makeFrameworkFilter() {
       return false;
     }
     if (normalized.startsWith('assets/') && !FRAMEWORK_ASSET_ALLOW.test(normalized)) return false;
-    if (normalized.startsWith('weixin/')) {
-      const inner = normalized.slice('weixin/'.length);
-      if (WEIXIN_OUTPUT_PATHS.some((item) => inner === item || inner.startsWith(`${item}/`))) return false;
-    }
     if (normalized.endsWith('.js.bin')) return false;
     return true;
   };

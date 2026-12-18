@@ -1,4 +1,4 @@
-<!-- haots-template: 13 -->
+<!-- haots-template: 14 -->
 # __NAME__
 
 游戏代码位于 `games/__SLUG__/src/`，资源位于 `assets/`。框架 API 见 `docs/FRAMEWORK.md`，开发约定见 `AGENTS.md`。
@@ -22,3 +22,9 @@ npm run assets
 Studio 导出 ASTC 纹理，设备不支持时自动解码为 RGBA8。代码继续使用原有的 `res://...png` 路径。ASTC 为有损压缩，导出后请检查细小文字和透明边缘。
 
 项目的 `library/astc/` 按图片内容和编码配置缓存 ASTC。再次导出会复用缓存，图片或编码代码变化时自动生成新缓存。可以随时删除 `library/`，下次导出会重建。该目录不进入导出包，并由 Git 忽略。
+
+## 微信导出
+
+运行 `npm run build:weixin -- <游戏名>`，默认输出到 `dist/weixin/<游戏名>/`。
+可用 `--out <目录>` 指定输出位置，修改该目录的 `config.json` 后重新导出生效。
+Desktop 导出写入项目的 `exports/weixin/`。
