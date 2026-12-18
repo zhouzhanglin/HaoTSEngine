@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { trackRenderAsset } from './asset-readiness';
+import { astcUrlForImage } from './remote';
+import { decodeAstcRgba } from './astc-decode';
 
 /**
  * 平台接缝（platform seam）。
@@ -38,6 +40,8 @@ export interface ThreePlatform {
   createCanvas(): HTMLCanvasElement;
   /** 加载图片（url 是资产基址拼好的完整路径） */
   loadImage(url: string): Promise<HTMLImageElement>;
+  /** Optional native loader for ASTC and native-ASTC KTX2 textures. */
+  loadAstcTexture?(url: string): THREE.Texture;
   loadArrayBuffer(url: string): Promise<ArrayBuffer>;
   loadText(url: string): Promise<string>;
   /** 资源是否存在（不传则退化为「试着读一次」） */
@@ -162,6 +166,112 @@ export interface TextureFromUrlOptions {
   colorSpace?: THREE.ColorSpace;
 }
 
+function isAstcUrl(url: string): boolean {
+  return /\.(astc|ktx2)(?:[?#].*)?$/i.test(url);
+}
+
+let astcSupported = false;
+
+/** Set after querying the active graphics context. */
+export function setAstcTextureSupport(supported: boolean): void {
+  astcSupported = supported;
+}
+
+function parseAstc(buffer: ArrayBuffer): { bytes: Uint8Array<ArrayBuffer>; width: number; height: number } {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length < 16 || bytes[0] !== 0x13 || bytes[1] !== 0xab || bytes[2] !== 0xa1 || bytes[3] !== 0x5c ||
+      bytes[4] !== 6 || bytes[5] !== 6 || bytes[6] !== 1 ||
+      bytes[13] !== 1 || bytes[14] !== 0 || bytes[15] !== 0) throw new Error('Invalid ASTC texture');
+  const width = bytes[7] | (bytes[8] << 8) | (bytes[9] << 16);
+  const height = bytes[10] | (bytes[11] << 8) | (bytes[12] << 16);
+  const size = Math.ceil(width / 6) * Math.ceil(height / 6) * 16;
+  if (!width || !height || width * height > 268435456 || bytes.length !== 16 + size) {
+    throw new Error('Invalid ASTC size');
+  }
+  return { bytes: bytes.subarray(16), width, height };
+}
+
+async function loadAstcImage(url: string, options: TextureFromUrlOptions): Promise<THREE.Texture> {
+  const platform = getThreePlatform();
+  if (platform.loadAstcTexture) {
+    const texture = platform.loadAstcTexture(url);
+    if (options.colorSpace !== undefined) texture.colorSpace = options.colorSpace;
+    return texture;
+  }
+  const { bytes, width, height } = parseAstc(await platform.loadArrayBuffer(url));
+  let texture: THREE.Texture;
+  if (astcSupported) {
+    texture = new THREE.CompressedTexture(
+      [{ data: bytes, width, height }], width, height, THREE.RGBA_ASTC_6x6_Format,
+    );
+  } else {
+    const rgba = await decodeAstcRgba(bytes, width, height, options.colorSpace === THREE.SRGBColorSpace);
+    const dataTexture = new THREE.DataTexture(rgba, width, height, THREE.RGBAFormat);
+    dataTexture.minFilter = THREE.LinearFilter;
+    dataTexture.magFilter = THREE.LinearFilter;
+    texture = dataTexture;
+  }
+  texture.userData.haotsAstc = true;
+  if (options.colorSpace !== undefined) texture.colorSpace = options.colorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+async function loadImageTexture(url: string, options: TextureFromUrlOptions): Promise<THREE.Texture> {
+  if (/\.ktx2(?:[?#].*)?$/i.test(url) && getThreePlatform().loadAstcTexture) {
+    const texture = getThreePlatform().loadAstcTexture!(url);
+    if (options.colorSpace !== undefined) texture.colorSpace = options.colorSpace;
+    return texture;
+  }
+  const variant = astcUrlForImage(url);
+  if (variant) {
+    try {
+      return await loadAstcImage(variant, options);
+    } catch (error) {
+      // Older exports may contain only PNG. Explicit ASTC paths must report errors.
+      if (isAstcUrl(url)) throw error;
+    }
+  }
+  const image = await getThreePlatform().loadImage(url);
+  const texture = new THREE.Texture(image);
+  if (options.colorSpace !== undefined) texture.colorSpace = options.colorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const domImageUrls = new Map<string, Promise<string>>();
+
+/** Produce a browser image URL for DOM UI, which cannot display ASTC directly. */
+export function loadDomImageUrl(url: string): Promise<string> {
+  const variant = astcUrlForImage(url);
+  if (!variant) return Promise.resolve(url);
+  let pending = domImageUrls.get(variant);
+  if (!pending) {
+    pending = (async () => {
+      const { bytes, width, height } = parseAstc(await getThreePlatform().loadArrayBuffer(variant));
+      const rgba = await decodeAstcRgba(bytes, width, height, true);
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Canvas 2D is unavailable');
+      const image = context.createImageData(width, height);
+      const stride = width * 4;
+      for (let y = 0; y < height; y++) {
+        image.data.set(rgba.subarray((height - 1 - y) * stride, (height - y) * stride), y * stride);
+      }
+      context.putImageData(image, 0, 0);
+      return canvas.toDataURL('image/png');
+    })().catch((error) => {
+      domImageUrls.delete(variant);
+      if (isAstcUrl(url)) throw error;
+      return url;
+    });
+    domImageUrls.set(variant, pending);
+  }
+  return pending;
+}
+
 /**
  * 同步返回纹理、图片异步填充。
  *
@@ -171,30 +281,45 @@ export interface TextureFromUrlOptions {
  * 小游戏里没有 `document`。
  */
 export function createTextureFromUrl(url: string, options: TextureFromUrlOptions = {}): THREE.Texture {
+  const platform = getThreePlatform();
+  const variant = astcUrlForImage(url) ?? (isAstcUrl(url) ? url : null);
+  if (platform.loadAstcTexture && variant) {
+    try {
+      const texture = platform.loadAstcTexture(variant);
+      if (options.colorSpace !== undefined) texture.colorSpace = options.colorSpace;
+      return texture;
+    } catch {
+      // The asynchronous loader handles errors and older PNG exports.
+    }
+  }
   const texture = new THREE.Texture();
-  if (options.colorSpace) texture.colorSpace = options.colorSpace;
-  const load = getThreePlatform()
-    .loadImage(url)
-    .then((image) => {
-      texture.image = image;
-      texture.needsUpdate = true;
-    })
-    .catch((error) => {
-      console.warn(`[HaoTSGame] 贴图加载失败: ${url}`, error);
-    });
+  if (options.colorSpace !== undefined) texture.colorSpace = options.colorSpace;
+  const load = loadImageTexture(url, options).then((loaded) => {
+    if ((loaded as THREE.DataTexture).isDataTexture) {
+      Object.assign(texture, {
+        isDataTexture: true, image: loaded.image, format: loaded.format, type: loaded.type,
+        flipY: false, generateMipmaps: false, minFilter: loaded.minFilter, magFilter: loaded.magFilter,
+      });
+      texture.userData.haotsAstc = true;
+    } else if ((loaded as THREE.CompressedTexture).isCompressedTexture) {
+      const compressed = loaded as THREE.CompressedTexture;
+      Object.assign(texture, {
+        isCompressedTexture: true, image: compressed.image, mipmaps: compressed.mipmaps,
+        format: compressed.format, type: compressed.type, flipY: false, generateMipmaps: false,
+      });
+      texture.userData.haotsAstc = true;
+    } else {
+      texture.image = loaded.image;
+    }
+    texture.needsUpdate = true;
+  }).catch((error) => console.warn(`[HaoTSGame] 贴图加载失败: ${url}`, error));
   trackRenderAsset(load);
   return texture;
 }
 
 /** 等图片就绪再返回纹理（`TextureLoader.loadAsync()` 的替代） */
 export async function loadTextureFromUrl(url: string, options: TextureFromUrlOptions = {}): Promise<THREE.Texture> {
-  const load = (async () => {
-    const image = await getThreePlatform().loadImage(url);
-    const texture = new THREE.Texture(image);
-    if (options.colorSpace) texture.colorSpace = options.colorSpace;
-    texture.needsUpdate = true;
-    return texture;
-  })();
+  const load = loadImageTexture(url, options);
   // 调用方仍然拿到原始 Promise（失败要抛）；这里只登记一个不会 rejection 的副本用于就绪等待
   trackRenderAsset(load.catch(() => undefined));
   return load;

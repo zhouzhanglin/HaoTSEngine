@@ -227,6 +227,39 @@ export function remoteEntryOf(resPathOrRel: string): RemoteEntry | null {
   return manifest.entries[key] ?? null;
 }
 
+// Resolve the ASTC sidecar using the same manifest as its PNG. Production
+// builds and CDN files can have different content hashes.
+let variantManifest: RemoteManifest | null = null;
+let variantBase = '';
+let variantUrls = new Map<string, string>();
+let mappedUrls = new Set<string>();
+
+export function astcUrlForImage(url: string): string | null {
+  if (/\.astc(?:[?#].*)?$/i.test(url)) return url;
+  if (!/\.png(?:[?#].*)?$/i.test(url)) return null;
+  const currentBase = remoteBase();
+  if (variantManifest !== manifest || variantBase !== currentBase) {
+    variantManifest = manifest;
+    variantBase = currentBase;
+    variantUrls = new Map();
+    mappedUrls = new Set();
+    if (manifest) {
+      for (const [key, entry] of Object.entries(manifest.entries)) {
+        mappedUrls.add(remoteUrlOf(entry));
+        if (!key.toLowerCase().endsWith('.png')) continue;
+        const variant = manifest.entries[`${key}.astc`];
+        if (variant) variantUrls.set(remoteUrlOf(entry), remoteUrlOf(variant));
+      }
+    }
+  }
+  const mapped = variantUrls.get(url);
+  if (mapped) return mapped;
+  // A mapped PNG without a variant was deliberately exported as PNG only.
+  if (mappedUrls.has(url)) return null;
+  const match = /^(.*\.png)([?#].*)?$/i.exec(url);
+  return match ? `${match[1]}.astc${match[2] ?? ''}` : null;
+}
+
 /** 当前生效的 CDN 基址（运行时覆盖 > 清单 baseUrl > 同源 remote/） */
 export function remoteBase(): string {
   if (baseOverride) return stripTrailingSlash(baseOverride);

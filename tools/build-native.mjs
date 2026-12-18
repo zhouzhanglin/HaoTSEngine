@@ -93,7 +93,7 @@ export const {
   BasicShadowMap, PCFShadowMap, PCFSoftShadowMap, LoopOnce, LoopRepeat, LoopPingPong,
   NoColorSpace, SRGBColorSpace, LinearSRGBColorSpace,
   MathUtils, Vector2, Vector3, Quaternion, Euler, Matrix4, Color, Plane, Layers,
-  Texture, DataTexture, CanvasTexture, DepthTexture, WebGLRenderTarget, PMREMGenerator,
+  Texture, DataTexture, CompressedTexture, CanvasTexture, DepthTexture, WebGLRenderTarget, PMREMGenerator,
   InterleavedBuffer, BufferAttribute, InterleavedBufferAttribute,
   BufferGeometry, PlaneGeometry, BoxGeometry, SphereGeometry, CylinderGeometry, ConeGeometry, CapsuleGeometry,
   Material, MeshBasicMaterial, MeshStandardMaterial, LineBasicMaterial, ShaderMaterial,
@@ -102,6 +102,8 @@ export const {
   Light, AmbientLight, DirectionalLight, PointLight, SpotLight,
   AnimationClip, AnimationAction, AnimationMixer, Raycaster, WebGLRenderer
 } = T;
+// Three.js format enum, also available when the native THREE host omits it.
+export const RGBA_ASTC_6x6_Format = T.RGBA_ASTC_6x6_Format ?? 37812;
 `,
   'utf8',
 );

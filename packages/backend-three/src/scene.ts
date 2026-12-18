@@ -28,7 +28,7 @@ import {
 } from '@haots/core';
 import { trackRenderAsset } from './asset-readiness';
 import { createHao2dView, type Hao2dHandle } from './hao2d';
-import { loadGltfLoader } from './gltf';
+import { configureAstcGltfLoader, loadGltfLoader } from './gltf';
 import { createTextureFromUrl, getThreePlatform, loadTextureFromUrl } from './platform';
 import { resolveAssetUrl } from './remote';
 
@@ -1094,7 +1094,9 @@ export class ThreeScene extends SceneBase {
       // 由平台读二进制再 parse：GLTFLoader.loadAsync 走 FileLoader（fetch / XHR），
       // 微信小游戏两者都没有。glTF 若有外部贴图，仍按同目录相对路径解析。
       const buffer = await getThreePlatform().loadArrayBuffer(url);
-      const gltf = await new GLTFLoader().parseAsync(buffer, url.replace(/[^/]*$/, ''));
+      const loader = new GLTFLoader();
+      configureAstcGltfLoader(loader);
+      const gltf = await loader.parseAsync(buffer, url.replace(/[^/]*$/, ''));
       target.clear();
       target.add(gltf.scene);
 

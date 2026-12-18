@@ -1,4 +1,4 @@
-<!-- haots-doc-version: 10 -->
+<!-- haots-doc-version: 13 -->
 # HaoTS Studio
 
 桌面窗口使用 Rust / Tauri 和系统 WebView。项目服务由本地 Node 进程执行框架构建工具，安装包内置对应平台的 Node 运行时。
@@ -23,3 +23,7 @@ Studio 同步框架时将根 README 写入项目的 `docs/FRAMEWORK.md`。游戏
 原生端从 `@haots/backend-native` 使用 `jsCallNative` 和 `onNativeEvent`。宿主必须注册对应方法并发送事件。微信端从 `@haots/backend-weixin` 使用 `wxCallNative`、`onWxEvent` 和 `registerGameMethod`。微信宿主集成可通过 `globalThis.__HAOTS_WX_BRIDGE__.callGame` 调用游戏方法。完整示例、支持的微信 API 和超时规则见项目的 `docs/FRAMEWORK.md`。
 
 Studio 同步带模板标记的项目文档时会升级旧版本。没有模板标记的自定义文档会保留。
+
+各平台导出 ASTC 纹理，设备不支持时解码为 RGBA8。源 PNG 保持不变。资源编码会增加导出时间。
+
+项目的 `library/astc/` 按图片内容和编码配置缓存 ASTC。再次导出会复用缓存，图片或编码代码变化时自动生成新缓存。可以随时删除 `library/`，下次导出会重建。该目录不进入导出包，并由 Git 忽略。

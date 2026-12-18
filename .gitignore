@@ -57,3 +57,6 @@ dist/
 games
 assets
 apps/desktop/resources/native-runners
+
+# 资源编码缓存
+/library/

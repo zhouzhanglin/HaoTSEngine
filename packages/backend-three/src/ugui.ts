@@ -1700,6 +1700,7 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     // RT 纹理替换成图集纹理，表现为「模型不见了」。这里直接拒绝。
     if (
       sprite.startsWith('rt://') ||
+      texture.userData.haotsAstc === true ||
       (texture as { isRenderTargetTexture?: boolean }).isRenderTargetTexture === true
     ) {
       this.spriteSlots.set(sprite, null);

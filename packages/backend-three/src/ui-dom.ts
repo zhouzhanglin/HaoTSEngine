@@ -1,5 +1,5 @@
 import type { IUIRenderer, UINode, UINodeType, UIStyle } from '@haots/core';
-import { DEFAULT_FONT_FAMILY } from './platform';
+import { DEFAULT_FONT_FAMILY, loadDomImageUrl } from './platform';
 import { assetFontUrl, assetMetaUrl, loadRemoteManifest, resolveAssetUrl } from './remote';
 
 /** UIStyle 的键 → 实际写入的 CSS 属性（用于样式变更时清理旧值） */
@@ -315,12 +315,15 @@ export class DomUIRenderer implements IUIRenderer {
         for (const atlas of table?.atlases ?? []) {
           if (!atlas?.name || !atlas.image) continue;
           const image = new Image();
-          image.src = resolveAssetUrl(`res://${atlas.image}`);
+
           image.onload = () => {
             for (const record of this.slicedNodes.values()) {
               if (record.source?.image === image) this.paintSlice(record);
             }
           };
+          void loadDomImageUrl(resolveAssetUrl(`res://${atlas.image}`))
+            .then((url) => { image.src = url; })
+            .catch((error) => console.warn('[HaoTSGame] DOM 图集加载失败', error));
           this.atlasImages.set(atlas.name, image);
 
           for (const sprite of atlas.sprites ?? []) {
@@ -374,11 +377,14 @@ export class DomUIRenderer implements IUIRenderer {
     }
 
     const url = resolveAssetUrl(src);
+    element.dataset.haotsImageUrl = url;
     const slice = this.slicesLoaded ? this.slices.get(src) ?? null : null;
 
     if (!slice) {
       if (element instanceof HTMLImageElement) {
-        element.src = url;
+        void loadDomImageUrl(url).then((imageUrl) => {
+          if (element.dataset.haotsImageUrl === url) element.src = imageUrl;
+        }).catch((error) => console.warn('[HaoTSGame] DOM 图片加载失败', error));
         element.style.objectFit = 'contain';
       } else {
         this.applyPlainImageCss(element, url);
@@ -466,7 +472,9 @@ export class DomUIRenderer implements IUIRenderer {
   private applyPlainImageCss(element: HTMLElement, url: string): void {
     this.resetSliceStyle(element);
     const s = element.style;
-    s.backgroundImage = `url("${url}")`;
+    void loadDomImageUrl(url).then((imageUrl) => {
+      if (element.dataset.haotsImageUrl === url) s.backgroundImage = `url("${imageUrl}")`;
+    }).catch((error) => console.warn('[HaoTSGame] DOM 图片加载失败', error));
     s.backgroundSize = 'contain';
     s.backgroundRepeat = 'no-repeat';
     s.backgroundPosition = 'center';
@@ -480,7 +488,8 @@ export class DomUIRenderer implements IUIRenderer {
         if (record.url === url) this.paintSlice(record);
       }
     };
-    image.src = url;
+    void loadDomImageUrl(url).then((imageUrl) => { image.src = imageUrl; })
+      .catch((error) => console.warn('[HaoTSGame] DOM 切片加载失败', error));
     this.sliceImages.set(url, image);
   }
 

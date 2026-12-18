@@ -1,6 +1,6 @@
 {
   "name": "haotsgame",
-  "version": "0.1.2",
+  "version": "0.1.7",
   "private": true,
   "type": "module",
   "description": "HaoTSGame - 跨平台 TypeScript 游戏框架",
@@ -17,7 +17,7 @@
     "build:native": "node tools/build-native.mjs",
     "verify:weixin": "node tools/verify-weixin.mjs",
     "test": "npm run test --workspaces --if-present",
-    "test:tools": "node --test tools/asset-pipeline/remote.test.mjs",
+    "test:tools": "node --test tools/asset-pipeline/remote.test.mjs tools/asset-pipeline/astc.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "assets": "node tools/asset-pipeline/pipeline.mjs",
@@ -46,5 +46,8 @@
     "typescript": "^5.6.3",
     "typescript-eslint": "^8.15.0",
     "vitest": "^2.1.4"
+  },
+  "dependencies": {
+    "astc-encoder.js": "1.0.0"
   }
 }

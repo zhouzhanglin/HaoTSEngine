@@ -393,11 +393,17 @@ async function buildMain() {
     metafile: true,
   });
 
-  const text = await readFile(outfile, 'utf8');
-  // Rapier 的 wasm 以 base64 内嵌，magic 是 "AGFzbQ"（\0asm）。主包里出现说明分包被打穿了。
-  if (text.includes('AGFzbQ')) {
-    console.error(`[weixin] 主包 ${path.relative(outDir, outfile)} 里出现了 Rapier 的 base64 wasm —— 物理分包没有分离成功。`);
+  // WASM magic is shared by ASTC and Rapier. Check emitted Rapier modules instead.
+  const rapierInputs = Object.values(result.metafile?.outputs ?? {}).flatMap((output) =>
+    Object.entries(output.inputs)
+      .filter(([name, input]) => input.bytesInOutput > 0 &&
+        /(?:^|\/)@dimforge\/rapier[^/]*\//.test(name.replaceAll('\\', '/')))
+      .map(([name]) => name),
+  );
+  if (rapierInputs.length) {
+    console.error(`[weixin] 主包 ${path.relative(outDir, outfile)} 包含 Rapier 模块，物理分包没有分离成功。`);
     console.error('[weixin] 检查 backend-weixin 是否直接 import 了 @haots/physics-rapier。');
+    console.error(rapierInputs.join('\n'));
     process.exit(1);
   }
 

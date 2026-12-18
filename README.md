@@ -1,4 +1,4 @@
-<!-- haots-doc-version: 10 -->
+<!-- haots-doc-version: 13 -->
 # HaoTSGame
 
 跨平台 TypeScript 游戏框架。游戏逻辑依赖 `@haots/core`，通过平台入口创建引擎。支持 Web（Three.js）、微信小游戏和 HaoEngineCpp 原生端。HaoTS Studio 提供项目管理、资源编辑、预览与导出。
@@ -91,3 +91,12 @@ const unregister = registerGameMethod('getScore', () => 42);
 ```
 
 `wxCallNative` 支持 login、getUserInfo、showToast、showModal、vibrateShort、vibrateLong、requestPayment，实际可用性取决于微信版本、权限和配置。调用遵循微信 API 的 success/fail 约定。事件支持 show 和 hide。宿主集成代码与游戏处于同一 JS 上下文时，可通过 `globalThis.__HAOTS_WX_BRIDGE__.callGame('getScore')` 调用已注册的方法，返回 Promise。微信自身不会自动调用此入口。跨上下文调用需要业务自行接入微信开放的数据通道。
+
+
+### 导出纹理
+
+Desktop 导出 Web、微信、Native、iOS 和 Android 时，PNG 图片、HaoTS 图集和 Hao2D 图集输出为 6×6 ASTC。项目源 PNG 保持不变，代码继续使用原来的 `res://...png` 路径。
+
+支持 ASTC 的设备直接上传压缩数据。Web 和微信在设备不支持时通过 WebAssembly 解码为 RGBA8，Native 由 HaoEngineCpp 解码并上传。解码需要 CPU 时间和更多显存。ASTC 为有损压缩，细小文字和透明边缘应检查实际显示效果。glTF 外部 PNG 引用会转换为 ASTC。GLB 等模型内嵌纹理由模型加载器处理。
+
+项目的 `library/astc/` 按图片内容和编码配置缓存 ASTC。再次导出会复用缓存，图片或编码代码变化时自动生成新缓存。可以随时删除 `library/`，下次导出会重建。该目录不进入导出包，并由 Git 忽略。

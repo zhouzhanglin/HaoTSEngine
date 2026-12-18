@@ -1,0 +1,4 @@
+ASTC decoder WebAssembly and Emscripten bindings from texture-codec 0.4.0.
+Texture Codec SDK Contributors, copyright 2026, MIT License (LICENSE).
+The decoder uses Arm astc-encoder, licensed under Apache-2.0.
+The generated JavaScript was adapted to use an explicitly supplied WebAssembly instance.

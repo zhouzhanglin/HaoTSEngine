@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { buildSlices } from './slices.mjs';
 import { buildAtlases } from './atlas.mjs';
-import { optimizePngLossless } from './png.mjs';
+import { createAstcCache } from './astc-cache.mjs';
 import {
   REMOTE_MANIFEST_FILE,
   buildPersistentDirs,
@@ -44,6 +44,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
  */
 const cli = parseArgs(process.argv.slice(2));
 const assetsRoot = path.resolve(root, cli.value('assets', 'assets'));
+const libraryDir = path.resolve(root, cli.value('library', path.join(path.dirname(assetsRoot), 'library')));
 const manifestPath = path.join(assetsRoot, 'manifest.json');
 if (!existsSync(manifestPath)) {
   console.error(`[asset-pipeline] 找不到资源清单：${manifestPath}`);
@@ -51,7 +52,6 @@ if (!existsSync(manifestPath)) {
 }
 
 const explicitWebPublics = cli.all('web-public').map((dir) => path.resolve(root, dir));
-const compressPng = cli.has('compress-png');
 const useDefaults = explicitWebPublics.length === 0;
 
 // Web 侧目标：自动发现 `games/` 下带 package.json 的游戏（不写死任何项目名），
@@ -84,19 +84,7 @@ async function exists(file) {
   }
 }
 
-const pngStats = { total: 0, optimized: 0, before: 0, after: 0 };
-
-function maybeCompressPngBuffer(buf) {
-  if (!compressPng) return buf;
-  pngStats.total += 1;
-  pngStats.before += buf.length;
-  const out = optimizePngLossless(buf);
-  pngStats.after += out.length;
-  if (out.length < buf.length) pngStats.optimized += 1;
-  return out;
-}
-
-/** 读取并处理导出文件（JSON 自动压缩，--compress-png 时 PNG 无损压缩，均不改写 assets/ 源文件） */
+/** Read export bytes, minifying JSON without changing source files. */
 async function readExportBytes(filePath, ext, warnings, label) {
   const raw = await readFile(filePath);
   if (ext === '.json') {
@@ -108,10 +96,16 @@ async function readExportBytes(filePath, ext, warnings, label) {
       return raw;
     }
   }
-  if (ext === '.png' && compressPng) {
-    return maybeCompressPngBuffer(raw);
-  }
   return raw;
+}
+
+const astcCache = createAstcCache(libraryDir, (message) => console.warn('[asset-pipeline] 警告:', message));
+async function astcVariant(png, label, flipY = true) {
+  try {
+    return await astcCache.get(png, flipY);
+  } catch (error) {
+    throw new Error(`ASTC 转换失败 ${label}：${error.message}`);
+  }
 }
 
 async function main() {
@@ -145,9 +139,9 @@ async function main() {
   const atlasResult = await buildAtlases(manifest, assetsRoot);
   warnings.push(...atlasResult.warnings);
 
-  const exportAtlasImages = new Map();
+  const atlasAstc = new Map();
   for (const [name, png] of atlasResult.images) {
-    exportAtlasImages.set(name, maybeCompressPngBuffer(png));
+    atlasAstc.set(name, await astcVariant(png, `atlas/${name}.png`));
   }
 
   const atlasRoot = path.join(assetsRoot, 'atlas');
@@ -178,33 +172,23 @@ async function main() {
   const atlasJsonMin = JSON.stringify(atlasResult.config);
   await writeFile(path.join(assetsRoot, 'atlas.json'), atlasJson, 'utf8');
 
-  // 图集页的远程归属由「组目录」决定：组目录命中 remote.dirs → 该组所有页 PNG 走远程。
-  const remoteAtlasPages = [];
+  // 图集页使用原 PNG 逻辑路径，实际导出 ASTC。
   const remoteAtlasNames = new Set();
   for (const atlas of atlasResult.config.atlases) {
-    const png = exportAtlasImages.get(atlas.name);
-    if (!png) continue;
     if (!isRemoteSource(remote.dirs, atlas.dir)) continue;
-    const url = hashedName(`atlas/${atlas.name}.png`, png);
+    const bytes = atlasAstc.get(atlas.name);
+    if (!bytes) continue;
     remoteAtlasNames.add(atlas.name);
-    remoteAtlasPages.push({
-      res: `res://atlas/${atlas.name}.png`,
-      url,
-      kind: 'atlas',
-      tags: remoteTagsOf(remote.dirs, atlas.dir),
-      bytes: png,
-    });
-  }
-  for (const page of remoteAtlasPages) {
-    for (const remoteRoot of remoteRoots) {
-      const target = path.join(remoteRoot, page.url);
+    const url = hashedName(`atlas/${atlas.name}.png.astc`, bytes);
+    for (const root of remoteRoots) {
+      const target = path.join(root, url);
       await mkdir(path.dirname(target), { recursive: true });
-      await writeFile(target, page.bytes);
+      await writeFile(target, bytes);
     }
-    writtenRemote.add(page.url);
-    remoteBytes += page.bytes.length;
+    writtenRemote.add(url);
+    remoteBytes += bytes.length;
+    remoteEntries.push({ res: `res://atlas/${atlas.name}.png`, url, kind: 'binary', tags: remoteTagsOf(remote.dirs, atlas.dir) });
   }
-  remoteEntries.push(...remoteAtlasPages.map(({ res, url, kind, tags }) => ({ res, url, kind, tags })));
 
   // 图集组目录是本地、但组内有资产被设为远程：页本身仍是本地，容易误解，明确提示
   const byPath = new Map(assets.map((asset) => [asset.path, asset]));
@@ -226,10 +210,10 @@ async function main() {
     await mkdir(webDir, { recursive: true });
     const target = path.join(webDir, 'atlas');
     await rm(target, { recursive: true, force: true });
-    const localPages = [...exportAtlasImages].filter(([name]) => !remoteAtlasNames.has(name));
+    const localPages = [...atlasAstc].filter(([name]) => !remoteAtlasNames.has(name));
     if (localPages.length > 0) await mkdir(target, { recursive: true });
-    for (const [name, png] of localPages) {
-      await writeFile(path.join(target, `${name}.png`), png);
+    for (const [name, bytes] of localPages) {
+      await writeFile(path.join(target, `${name}.png.astc`), bytes);
     }
     await writeFile(path.join(webDir, 'atlas.json'), atlasJsonMin, 'utf8');
   }
@@ -247,6 +231,32 @@ async function main() {
     );
   }
 
+  // glTF uses unflipped image rows. Export separate ASTC files for external
+  // glTF images and update only the exported JSON.
+  const gltfOverrides = new Map();
+  const gltfImages = new Map();
+  for (const asset of assets) {
+    if (path.extname(asset.source).toLowerCase() !== '.gltf') continue;
+    const source = await readFile(path.join(assetsRoot, asset.source), 'utf8');
+    let json;
+    try { json = JSON.parse(source); } catch { continue; }
+    let changed = false;
+    for (const image of json.images ?? []) {
+      if (typeof image.uri !== 'string' || !/\.png$/i.test(image.uri) || /^(?:[a-z]+:|\/)/i.test(image.uri)) continue;
+      const uri = decodeURIComponent(image.uri);
+      const sourceRel = path.posix.normalize(path.posix.join(path.posix.dirname(asset.source), uri));
+      if (sourceRel.startsWith('../')) throw new Error(`glTF 图片路径越界：${image.uri}`);
+      const bytes = await astcVariant(await readFile(path.join(assetsRoot, sourceRel)), sourceRel, false);
+      const output = hashedName(`${sourceRel}.gltf.astc`, bytes);
+      const remoteModel = isRemoteSource(remote.dirs, asset.source);
+      gltfImages.set(`${remoteModel ? 'remote' : 'local'}:${output}`, { output, bytes, remoteModel, sourceRel });
+      image.uri = path.posix.relative(path.posix.dirname(asset.source), output);
+      image.mimeType = 'image/astc';
+      changed = true;
+    }
+    if (changed) gltfOverrides.set(asset.source, Buffer.from(JSON.stringify(json)));
+  }
+
   for (const asset of assets) {
     const sourcePath = path.join(assetsRoot, asset.source);
     if (!(await exists(sourcePath))) {
@@ -258,49 +268,57 @@ async function main() {
     if (atlasResult.packedSources.has(asset.source)) continue;
 
     const ext = path.extname(asset.source).toLowerCase();
-    const processedBytes =
-      ext === '.json' || (ext === '.png' && compressPng)
-        ? await readExportBytes(sourcePath, ext, warnings, asset.source)
-        : null;
+    const bytes = ext === '.png'
+      ? await astcVariant(await readFile(sourcePath), asset.source)
+      : gltfOverrides.get(asset.source) ?? await readExportBytes(sourcePath, ext, warnings, asset.source);
+    const outputSource = ext === '.png' ? `${asset.source}.astc` : asset.source;
 
     if (isRemoteSource(remote.dirs, asset.source)) {
-      // 远程：写进 public/remote/，文件名带内容 hash；本地包内不再保留（JSON 压缩 / 可选 PNG 无损压缩）
-      const bytes = processedBytes ?? (await readFile(sourcePath));
-      const url = hashedName(asset.source, bytes);
-      for (const remoteRoot of remoteRoots) {
-        const target = path.join(remoteRoot, url);
+      const url = hashedName(outputSource, bytes);
+      for (const root of remoteRoots) {
+        const target = path.join(root, url);
         await mkdir(path.dirname(target), { recursive: true });
         await writeFile(target, bytes);
       }
       writtenRemote.add(url);
       remoteBytes += bytes.length;
-      // hash 会改文件名：.gltf 里对 .bin / 贴图的相对引用会失效，单文件 .glb 才安全
       if (ext === '.gltf' || ext === '.bin') {
-        warnings.push(
-          `远程模型 ${asset.source}：hash 改名会破坏 ${ext} 里的相对引用，建议改导出 .glb 单文件`,
-        );
+        warnings.push(`远程模型 ${asset.source}：hash 改名可能破坏相对引用，建议导出 .glb`);
       }
       remoteEntries.push({
-        res: asset.path,
-        url,
-        kind: kindOf(asset.source),
+        res: asset.path, url, kind: ext === '.png' ? 'binary' : kindOf(asset.source),
         tags: remoteTagsOf(remote.dirs, asset.source),
       });
-      for (const webDir of webDirs) {
-        await rm(path.join(webDir, asset.source), { force: true });
-      }
     } else {
-      // Web：JSON 压缩 / 可选 PNG 无损压缩，其余原样复制，URL 结构与 res:// 一一对应
       for (const webDir of webDirs) {
-        const webTarget = path.join(webDir, asset.source);
-        await mkdir(path.dirname(webTarget), { recursive: true });
-        if (processedBytes) await writeFile(webTarget, processedBytes);
-        else await copyFile(sourcePath, webTarget);
+        const target = path.join(webDir, outputSource);
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, bytes);
       }
       copied++;
     }
 
 
+  }
+
+  for (const { output, bytes, remoteModel, sourceRel } of gltfImages.values()) {
+    if (remoteModel) {
+      const url = output;
+      for (const root of remoteRoots) {
+        const target = path.join(root, url);
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, bytes);
+      }
+      writtenRemote.add(url);
+      remoteBytes += bytes.length;
+      remoteEntries.push({ res: `res://${output}`, url, kind: 'binary', tags: remoteTagsOf(remote.dirs, sourceRel) });
+    } else {
+      for (const root of webDirs) {
+        const target = path.join(root, output);
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, bytes);
+      }
+    }
   }
 
   // Hao2D：目录级远程同样生效（Hao2D 资源不在 manifest.assets 里，按文件路径判定）
@@ -369,14 +387,7 @@ async function main() {
         : ''),
   );
 
-  if (compressPng && pngStats.total > 0) {
-    const saved = Math.max(0, pngStats.before - pngStats.after);
-    const pct = pngStats.before > 0 ? ((saved / pngStats.before) * 100).toFixed(1) : '0.0';
-    console.log(
-      `[asset-pipeline] PNG 无损压缩：优化 ${pngStats.optimized}/${pngStats.total} 张，` +
-        `节省 ${(saved / 1024).toFixed(1)} KB（${pct}%）`,
-    );
-  }
+  console.log(`[asset-pipeline] ASTC：缓存命中 ${astcCache.stats.hits}，新编码 ${astcCache.stats.encoded}`);
 
   for (const warning of warnings) console.warn('[asset-pipeline] 警告:', warning);
   for (const error of errors) console.error('[asset-pipeline] 错误:', error);
@@ -441,8 +452,10 @@ async function syncHao2d(remoteCtx) {
         continue;
       }
       const fileExt = path.extname(file).toLowerCase();
-      const bytes = await readExportBytes(path.join(sourceDir, file), fileExt, remoteCtx.warnings, sourceRel);
-      const url = hashedName(sourceRel, bytes);
+      const bytes = fileExt === '.png'
+        ? await astcVariant(await readFile(path.join(sourceDir, file)), sourceRel, false)
+        : await readExportBytes(path.join(sourceDir, file), fileExt, remoteCtx.warnings, sourceRel);
+      const url = hashedName(fileExt === '.png' ? `${sourceRel}.astc` : sourceRel, bytes);
       for (const remoteRoot of remoteCtx.remoteRoots) {
         const dest = path.join(remoteRoot, url);
         await mkdir(path.dirname(dest), { recursive: true });
@@ -453,7 +466,7 @@ async function syncHao2d(remoteCtx) {
       remoteCtx.entries.push({
         res: `res://${sourceRel}`,
         url,
-        kind: kindOf(file),
+        kind: fileExt === '.png' ? 'binary' : kindOf(file),
         tags: remoteTagsOf(remoteCtx.remoteDirs, sourceRel),
       });
       remoteCount += 1;
@@ -465,10 +478,12 @@ async function syncHao2d(remoteCtx) {
       await rm(target, { recursive: true, force: true });
       if (localFiles.length > 0) await mkdir(target, { recursive: true });
       for (const file of localFiles) {
-        const dest = path.join(target, file);
-        await mkdir(path.dirname(dest), { recursive: true });
         const fileExt = path.extname(file).toLowerCase();
-        if (fileExt === '.json' || (fileExt === '.png' && compressPng)) {
+        const dest = path.join(target, fileExt === '.png' ? `${file}.astc` : file);
+        await mkdir(path.dirname(dest), { recursive: true });
+        if (fileExt === '.png') {
+          await writeFile(dest, await astcVariant(await readFile(path.join(sourceDir, file)), file, false));
+        } else if (fileExt === '.json') {
           const bytes = await readExportBytes(path.join(sourceDir, file), fileExt, remoteCtx.warnings, `hao2d/${name}/${file}`);
           await writeFile(dest, bytes);
         } else {

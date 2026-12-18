@@ -16,7 +16,7 @@ import { getFrameworkInfo, requireFrameworkRoot } from './framework';
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 /** 项目模板版本：README/AGENTS 带同名标记，客户端升级时覆盖旧模板 */
-const TEMPLATE_VERSION = 10;
+const TEMPLATE_VERSION = 13;
 
 /**
  * 项目注册表：记录「项目 ID → 绝对路径」。
@@ -337,6 +337,19 @@ async function copyFrameworkScaffold(project: ProjectPaths): Promise<void> {
     await copyFile(path.join(framework, file), target).catch(() => {});
   }
 
+  // Older projects keep their package.json. Add the encoder used by the updated asset tools.
+  const packageFile = path.join(project.dir, 'package.json');
+  if (refresh && existsSync(packageFile)) {
+    const pkg = JSON.parse(await readFile(packageFile, 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    if (!pkg.dependencies?.['astc-encoder.js'] && !pkg.devDependencies?.['astc-encoder.js']) {
+      pkg.dependencies = { ...pkg.dependencies, 'astc-encoder.js': '1.0.0' };
+      await writeFile(packageFile, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
+    }
+  }
+
   const fontsDir = path.join(project.assetsDir, 'fonts');
   if (!existsSync(fontsDir)) {
     await cp(path.join(framework, 'assets/fonts'), fontsDir, { recursive: true }).catch(() => {});
@@ -381,6 +394,15 @@ export async function ensureProjectScaffold(
   const project = existing ?? (await projectPaths(projectId));
   const framework = requireFrameworkRoot();
   const template = path.join(framework, 'tools/project-template');
+
+  await mkdir(path.join(project.dir, 'library'), { recursive: true });
+  const ignoreFile = path.join(project.dir, '.gitignore');
+  if (existsSync(ignoreFile)) {
+    const ignore = await readFile(ignoreFile, 'utf8');
+    if (!ignore.split(/\r?\n/).some((line) => /^\/?library\/?$/.test(line.trim()))) {
+      await writeFile(ignoreFile, `${ignore}${ignore && !ignore.endsWith('\n') ? '\n' : ''}library/\n`, 'utf8');
+    }
+  }
 
   const legacyGame = path.join(project.dir, 'game');
   const modernGame = path.join(project.dir, 'games', record.slug);
@@ -457,6 +479,7 @@ export async function createProject(req: CreateProjectReq): Promise<ProjectRecor
   await mkdir(dir, { recursive: true });
   await cp(path.join(template, 'game'), project.gameDir, { recursive: true });
   await mkdir(project.assetsDir, { recursive: true });
+  await mkdir(path.join(project.dir, 'library'), { recursive: true });
   await cp(path.join(template, 'assets/manifest.json'), path.join(project.assetsDir, 'manifest.json'));
   await mkdir(project.exportsDir, { recursive: true });
 

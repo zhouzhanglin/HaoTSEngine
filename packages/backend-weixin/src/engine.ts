@@ -1,3 +1,4 @@
+import { setAstcTextureSupport } from '@haots/backend-three';
 import * as THREE from 'three';
 import {
   DESIGN_RESOLUTION,
@@ -244,6 +245,7 @@ export function createWeixinEngine(options: WeixinEngineOptions = {}): WeixinEng
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias });
+    setAstcTextureSupport(renderer.extensions.has('WEBGL_compressed_texture_astc'));
   } catch (error) {
     // three 在拿不到 WebGL2 时抛的是内部错误，换成能直接照做的提示
     console.error(WEBGL2_HINT, error);

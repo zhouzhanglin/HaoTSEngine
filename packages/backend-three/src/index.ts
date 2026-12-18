@@ -52,3 +52,5 @@ export {
   setThreePlatform,
 } from './platform';
 export type { TextureFromUrlOptions, ThreeExternalModuleId, ThreePlatform } from './platform';
+
+export { setAstcTextureSupport } from './platform';

@@ -10,8 +10,8 @@
  * （Hao2DEditor 里 `npm run build:runtimes`），避免两份 three 语义漂移。
  */
 import { assertResPath } from '@haots/core';
-import { Group, type Object3D } from 'three';
-import { getThreePlatform, registerBinaryUrl } from './platform';
+import { Group, SRGBColorSpace, type Object3D, type Texture } from 'three';
+import { getThreePlatform, loadTextureFromUrl } from './platform';
 import { loadRemoteManifest, resolveAssetUrl } from './remote';
 
 /** hao2d-three.js 暴露的视图接口（只声明我们用到的部分，完整语义见 Hao2DEditor 的 threejsRuntime.ts） */
@@ -39,7 +39,7 @@ export interface Hao2dViewRuntime {
 
 interface Hao2dRuntimeApi {
   createView(input: {
-    pages: Array<{ name: string; bytes: Uint8Array }>;
+    pages: Array<{ name: string; texture: Texture }>;
     skeText: string;
     atlasText: string;
     nested?: Array<{ armatureName: string; skeText: string }>;
@@ -164,24 +164,16 @@ export async function createHao2dView(
 
   // 图集页：名字来自 atlas.json 的 pages[].image
   const atlas = JSON.parse(atlasText) as { pages?: Array<{ image?: string }> };
-  const platform = getThreePlatform();
-  const pages: Array<{ name: string; bytes: Uint8Array }> = [];
+  const pages: Array<{ name: string; texture: Texture }> = [];
   for (const page of atlas.pages ?? []) {
     if (!page?.image) continue;
     const url = resolveAssetUrl(`res://${dirRel}/${page.image}`);
-
-    // 运行库只认「PNG 字节」，内部用 `Blob` + `URL.createObjectURL` 换成图片 URL 再解码。
-    // 这里同时做两件事，两条路径都能走通：
-    //   1. 传**真字节**：宿主自带原生 Blob / createObjectURL / Image 时（开发者工具）走原生 blob URL；
-    //   2. 把资产 URL 登记到这段字节上：宿主缺这些全局时（真机），
-    //      `backend-weixin/src/web-globals.ts` 的 createObjectURL 直接返回代码包路径。
-    // 只做 1 或只做 2 都会破坏另一种环境（曾因传占位字节在开发者工具里丢贴图）。
     try {
-      const bytes = new Uint8Array(await platform.loadArrayBuffer(url));
-      registerBinaryUrl(bytes, url);
-      pages.push({ name: page.image, bytes });
-    } catch {
-      // 图集页缺失时由运行库按「无贴图」处理，与 Unity 导入器的表现一致
+      const texture = await loadTextureFromUrl(url, { colorSpace: SRGBColorSpace });
+      texture.flipY = false;
+      pages.push({ name: page.image, texture });
+    } catch (error) {
+      console.warn(`[HaoTSGame] Hao2D 图集加载失败：${url}`, error);
     }
   }
 

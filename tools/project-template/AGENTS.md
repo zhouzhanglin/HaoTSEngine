@@ -1,4 +1,4 @@
-<!-- haots-template: 10 -->
+<!-- haots-template: 13 -->
 # __NAME__ 开发约定
 
 - 游戏逻辑放在 `games/__SLUG__/src/`，通过 `@haots/core` 使用引擎接口。
@@ -9,3 +9,5 @@
 - `packages/`、`tools/` 和 `docs/` 由 Studio 更新。
 - 完成修改后运行 `npm run typecheck`、`npm test` 和 `npm run assets`。
 - 平台差异使用 `@haots/core` 的 `getRuntimePlatform()`，在平台入口初始化后读取。桥接接入和清理方式见 `docs/FRAMEWORK.md`。
+- 纹理路径继续使用原始 PNG 的 `res://` 路径。Studio 导出 ASTC，设备不支持时自动解码为 RGBA8。
+- `library/` 是可删除的资源缓存，Studio 自动生成，勿提交到 Git。

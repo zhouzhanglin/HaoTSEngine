@@ -66,6 +66,7 @@ const WORKSPACE_PACKAGE = {
     'build:weixin': 'node tools/build-weixin.mjs',
     typecheck: 'tsc -p tsconfig.json --noEmit',
   },
+  dependencies: { 'astc-encoder.js': '1.0.0' },
   devDependencies: {
     esbuild: '^0.24.0',
     typescript: '^5.6.3',

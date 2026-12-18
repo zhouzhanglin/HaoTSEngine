@@ -1,4 +1,4 @@
-<!-- haots-template: 10 -->
+<!-- haots-template: 13 -->
 # __NAME__
 
 游戏代码位于 `games/__SLUG__/src/`，资源位于 `assets/`。框架 API 见 `docs/FRAMEWORK.md`，开发约定见 `AGENTS.md`。
@@ -16,3 +16,9 @@ npm run assets
 游戏入口初始化后，从 `@haots/core` 调用 `getRuntimePlatform()` 获取缓存的 `runtime` 和 `os`。微信与系统类型分别判断，例如 `runtime === 'weixin'` 和 `os === 'ios'`。
 
 原生端使用 `@haots/backend-native` 的 `jsCallNative`、`onNativeEvent`。微信端使用 `@haots/backend-weixin` 的 `wxCallNative`、`onWxEvent`、`registerGameMethod`。订阅和注册返回清理函数。示例及宿主接入说明见 `docs/FRAMEWORK.md`。
+
+## 纹理导出
+
+Studio 导出 ASTC 纹理，设备不支持时自动解码为 RGBA8。代码继续使用原有的 `res://...png` 路径。ASTC 为有损压缩，导出后请检查细小文字和透明边缘。
+
+项目的 `library/astc/` 按图片内容和编码配置缓存 ASTC。再次导出会复用缓存，图片或编码代码变化时自动生成新缓存。可以随时删除 `library/`，下次导出会重建。该目录不进入导出包，并由 Git 忽略。

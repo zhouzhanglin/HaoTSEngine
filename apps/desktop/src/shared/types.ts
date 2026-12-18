@@ -14,6 +14,7 @@ export interface ExportRecord {
   createdAt: string;
   lastAssetSyncAt?: string;
   assetDigest?: string;
+  assetPipelineVersion?: number;
   meta?: {
     base?: string;
     cdn?: string;
@@ -25,7 +26,6 @@ export interface ExportRecord {
     minSdk?: number;
     targetSdk?: number;
     apkPath?: string;
-    compressPng?: boolean;
   };
 }
 
@@ -132,8 +132,6 @@ export interface CreateExportReq {
   minSdk?: number;
   targetSdk?: number;
   buildApk?: boolean;
-  /** 是否对导出产物中的 PNG 图片执行无损压缩（不修改项目源 assets/） */
-  compressPng?: boolean;
 }
 
 export interface SyncAssetsReq {

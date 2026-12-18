@@ -200,7 +200,7 @@ async function buildWebAssets(publicDir, outDir) {
       const ext = path.posix.extname(rel);
       const stem = ext ? rel.slice(0, -ext.length) : rel;
       const alreadyHashed = /_[0-9a-f]{8}$/.test(stem);
-      const url = alreadyHashed ? rel : `${stem}_${hash8(bytes)}${ext}`;
+      const url = alreadyHashed || /\.gltf_[0-9a-f]{8}\.astc$/.test(rel) ? rel : `${stem}_${hash8(bytes)}${ext}`;
 
       const target = path.join(targetDir, url);
       await mkdir(path.dirname(target), { recursive: true });
@@ -208,8 +208,8 @@ async function buildWebAssets(publicDir, outDir) {
       totalBytes += bytes.length;
 
       // res:// 原名：优先用管线清单反查（远程文件带 hash，原名要靠它）
-      const res = existing.byUrl.get(rel) ?? `res://${rel}`;
-      if (alreadyHashed && !existing.byUrl.has(rel)) missingMeta.push(rel);
+      const res = existing.byUrl.get(rel) ?? `res://${rel.endsWith('.png.astc') ? rel.slice(0, -5) : rel}`;
+      if (alreadyHashed && !existing.byUrl.has(rel) && !/\.gltf_[0-9a-f]{8}\.astc$/.test(rel)) missingMeta.push(rel);
       const listed = existing.byRes.get(res);
       entries[res] = { url, kind: listed?.kind ?? kindOf(rel), tags: listed?.tags ?? [] };
       hashed += 1;
@@ -218,7 +218,7 @@ async function buildWebAssets(publicDir, outDir) {
 
   if (missingMeta.length > 0) {
     console.warn(
-      `[web] ${gameDir}: ${missingMeta.length} 个已带 hash 的远程文件在 remote.json 里找不到原名映射，` +
+      `[web] ${publicDir}: ${missingMeta.length} 个已带 hash 的远程文件在 remote.json 里找不到原名映射，` +
         '先用 npm run assets 重新生成清单（否则运行时 res:// 对不上）',
     );
   }

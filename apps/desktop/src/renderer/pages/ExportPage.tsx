@@ -14,11 +14,11 @@ const TYPES: Array<{ value: ExportType; label: string }> = [
 ];
 
 interface FormState {
-  web: { name: string; base: string; compressPng: boolean };
-  weixin: { name: string; cdn: string; appid: string; compressPng: boolean };
-  native: { name: string; compressPng: boolean };
-  ios: { name: string; bundleId: string; deploymentTarget: string; compressPng: boolean };
-  android: { name: string; packageId: string; minSdk: string; targetSdk: string; buildApk: boolean; compressPng: boolean };
+  web: { name: string; base: string };
+  weixin: { name: string; cdn: string; appid: string };
+  native: { name: string };
+  ios: { name: string; bundleId: string; deploymentTarget: string };
+  android: { name: string; packageId: string; minSdk: string; targetSdk: string; buildApk: boolean };
 }
 
 export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
@@ -26,11 +26,11 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
   const [type, setType] = useState<ExportType>('web');
   const [outRoot, setOutRoot] = useState('');
   const [forms, setForms] = useState<FormState>({
-    web: { name: 'web-v1', base: '', compressPng: true },
-    weixin: { name: 'weixin-v1', cdn: '', appid: '', compressPng: true },
-    native: { name: 'native-v1', compressPng: false },
-    ios: { name: 'ios-v1', bundleId: 'com.haots.game', deploymentTarget: '16.0', compressPng: false },
-    android: { name: 'android-v1', packageId: 'com.haots.game', minSdk: '24', targetSdk: '34', buildApk: false, compressPng: false },
+    web: { name: 'web-v1', base: '' },
+    weixin: { name: 'weixin-v1', cdn: '', appid: '' },
+    native: { name: 'native-v1' },
+    ios: { name: 'ios-v1', bundleId: 'com.haots.game', deploymentTarget: '16.0' },
+    android: { name: 'android-v1', packageId: 'com.haots.game', minSdk: '24', targetSdk: '34', buildApk: false },
   });
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -81,7 +81,6 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
           name: forms.web.name.trim(),
           outRoot: outRoot.trim() || undefined,
           base: forms.web.base.trim() || undefined,
-          compressPng: forms.web.compressPng,
         });
       } else if (type === 'weixin') {
         await api.exports.create(projectId, {
@@ -90,14 +89,12 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
           outRoot: outRoot.trim() || undefined,
           cdn: forms.weixin.cdn.trim() || undefined,
           appid: forms.weixin.appid.trim() || undefined,
-          compressPng: forms.weixin.compressPng,
         });
       } else if (type === 'native') {
         await api.exports.create(projectId, {
           type,
           name: forms.native.name.trim(),
           outRoot: outRoot.trim() || undefined,
-          compressPng: forms.native.compressPng,
         });
       } else if (type === 'ios') {
         await api.exports.create(projectId, {
@@ -106,7 +103,6 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
           outRoot: outRoot.trim() || undefined,
           bundleId: forms.ios.bundleId.trim() || undefined,
           deploymentTarget: forms.ios.deploymentTarget.trim() || undefined,
-          compressPng: forms.ios.compressPng,
         });
       } else if (type === 'android') {
         const res = await api.exports.create(projectId, {
@@ -117,7 +113,6 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
           minSdk: Number.parseInt(forms.android.minSdk, 10) || 24,
           targetSdk: Number.parseInt(forms.android.targetSdk, 10) || 34,
           buildApk: forms.android.buildApk,
-          compressPng: forms.android.compressPng,
         });
         if (res.record?.meta?.apkPath) {
           setMessage(`Android 工程导出并生成 APK 完成：${res.record.meta.apkPath}`);
@@ -404,17 +399,7 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
             </div>
           </Field>
 
-          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/[0.06] bg-ink-950/50 px-3 py-2 text-[12px] text-[#C7D2DE]">
-            <input
-              type="checkbox"
-              className="accent-accent-cyan"
-              checked={forms[type].compressPng}
-              onChange={(event) =>
-                setForms({ ...forms, [type]: { ...forms[type], compressPng: event.target.checked } })
-              }
-            />
-            <span>PNG 无损压缩（仅压缩导出产物，不改动原图）</span>
-          </label>
+          <p className="text-[12px] text-[#A9B6C8]">图片导出为 ASTC，设备不支持时自动解码为 RGBA8。</p>
 
           <Button
             variant="primary"

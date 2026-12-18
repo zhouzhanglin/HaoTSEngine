@@ -1,5 +1,6 @@
 import type { GLTFLoader as GLTFLoaderClass } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { getThreePlatform } from './platform';
+import { getThreePlatform, loadTextureFromUrl } from './platform';
+import type { Loader, Texture } from 'three';
 
 /**
  * 按需拿 `GLTFLoader`。
@@ -27,4 +28,25 @@ export async function loadGltfLoader(): Promise<typeof GLTFLoaderClass> {
   }
   cached = loader;
   return loader;
+}
+
+/** Teach the web and WeChat glTF parser to load exported ASTC image URIs. */
+export function configureAstcGltfLoader(loader: InstanceType<typeof GLTFLoaderClass>): void {
+  // The native loader implements ASTC directly and has no register method.
+  if (typeof loader.register !== 'function') return;
+  loader.register((parser) => ({
+    name: 'HAOTS_astc',
+    loadTexture(index: number) {
+      const textureDef = parser.json.textures?.[index];
+      const sourceIndex = textureDef?.source;
+      const image = parser.json.images?.[sourceIndex];
+      if (typeof image?.uri !== 'string' || !/\.astc(?:[?#].*)?$/i.test(image.uri)) return null;
+      const adapter = {
+        load(url: string, onLoad: (texture: Texture) => void, _progress: unknown, onError: (error: unknown) => void) {
+          void loadTextureFromUrl(url).then(onLoad, onError);
+        },
+      };
+      return parser.loadTextureImage(index, sourceIndex, adapter as unknown as Loader);
+    },
+  }));
 }

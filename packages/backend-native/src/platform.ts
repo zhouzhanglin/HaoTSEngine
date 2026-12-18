@@ -9,6 +9,7 @@ import {
 export interface NativeHostApi {
   getPlatform?(): string;
   createCanvas(width?: number, height?: number): HTMLCanvasElement;
+  loadAstcTexture(url: string): ReturnType<NonNullable<ThreePlatform['loadAstcTexture']>>;
   readText(path: string): string | null;
   readBytes(path: string): ArrayBuffer | null;
   fileExists(path: string): boolean;
@@ -123,6 +124,22 @@ export function installNativePlatform(options: { assetBase?: string } = {}): voi
 
   const platform: ThreePlatform = {
     createCanvas: () => host.createCanvas(1, 1),
+    loadAstcTexture: (url) => {
+      const texture = host.loadAstcTexture(url);
+      // The native texture wrapper has no DOM image. Supply dimensions for UI
+      // layout without replacing the native texture data.
+      if (/\.astc(?:[?#].*)?$/i.test(url)) {
+        const bytes = host.readBytes(url);
+        if (bytes && bytes.byteLength >= 16) {
+          const view = new Uint8Array(bytes);
+          const width = view[7] | (view[8] << 8) | (view[9] << 16);
+          const height = view[10] | (view[11] << 8) | (view[12] << 16);
+          Object.assign(texture, { _image: { width, height } });
+          texture.userData.haotsAstc = true;
+        }
+      }
+      return texture;
+    },
 
     loadImage: async (url: string): Promise<HTMLImageElement> => {
       const img = host.decodeImage(url);

@@ -1,3 +1,4 @@
+import { setAstcTextureSupport } from './platform';
 import * as THREE from 'three';
 import {
   DESIGN_RESOLUTION,
@@ -123,6 +124,7 @@ export function createThreeEngine(options: ThreeEngineOptions = {}): ThreeEngine
   }
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: options.antialias ?? true });
+  setAstcTextureSupport(renderer.extensions.has('WEBGL_compressed_texture_astc'));
   const basePixelRatio = options.pixelRatio ?? Math.min(getThreePlatform().devicePixelRatio() || 1, 2);
   renderer.setPixelRatio(basePixelRatio);
   /**

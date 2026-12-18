@@ -24,6 +24,8 @@ import {
 } from './projects';
 import { tasks } from './tasks';
 
+const ASSET_PIPELINE_VERSION = 2;
+
 function fakeTask(summary: string, ok = true): TaskResult {
   const now = Date.now();
   return { taskId: `local-${now}`, ok, code: ok ? 0 : 1, signal: null, startedAt: now, endedAt: now, summary };
@@ -45,11 +47,10 @@ async function runTask(framework: string, label: string, script: string, args: s
 
 function pipelineArgs(
   project: ProjectPaths,
-  options: { webPublic?: string; compressPng?: boolean },
+  options: { webPublic?: string },
 ): string[] {
-  const args = ['--assets', project.assetsDir];
+  const args = ['--assets', project.assetsDir, '--library', path.join(project.dir, 'library')];
   if (options.webPublic) args.push('--web-public', options.webPublic);
-  if (options.compressPng) args.push('--compress-png');
   return args;
 }
 
@@ -77,14 +78,13 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
 
   try {
     const webPublic = path.join(project.gameDir, 'public');
-    const compressPng = Boolean(req.compressPng);
 
     if (req.type === 'web') {
       await runTask(
         framework,
-        compressPng ? '生成项目资源（PNG 无损压缩）' : '生成项目资源',
+        '生成项目资源',
         'asset-pipeline/pipeline.mjs',
-        pipelineArgs(project, { webPublic, compressPng }),
+        pipelineArgs(project, { webPublic }),
       );
       const args = ['--game-dir', project.gameDir, '--out', outDir, '--framework', framework];
       if (req.base) args.push('--base', req.base);
@@ -92,9 +92,9 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
     } else if (req.type === 'weixin') {
       await runTask(
         framework,
-        compressPng ? '生成项目资源（PNG 无损压缩）' : '生成项目资源',
+        '生成项目资源',
         'asset-pipeline/pipeline.mjs',
-        pipelineArgs(project, { webPublic, compressPng }),
+        pipelineArgs(project, { webPublic }),
       );
       const args = ['--game-dir', project.gameDir, '--out', outDir, '--framework', framework];
       if (req.cdn) args.push('--cdn', req.cdn);
@@ -103,18 +103,18 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
     } else if (req.type === 'native') {
       await runTask(
         framework,
-        compressPng ? '生成项目资源（PNG 无损压缩）' : '生成项目资源',
+        '生成项目资源',
         'asset-pipeline/pipeline.mjs',
-        pipelineArgs(project, { webPublic, compressPng }),
+        pipelineArgs(project, { webPublic }),
       );
       const args = ['--game-dir', project.gameDir, '--out', outDir, '--framework', framework];
       await runTask(framework, `导出 Native：${name}`, 'build-native.mjs', args);
     } else if (req.type === 'ios') {
       await runTask(
         framework,
-        compressPng ? '生成项目资源（PNG 无损压缩）' : '生成项目资源',
+        '生成项目资源',
         'asset-pipeline/pipeline.mjs',
-        pipelineArgs(project, { webPublic, compressPng }),
+        pipelineArgs(project, { webPublic }),
       );
       const args = [
         '--game-dir',
@@ -133,9 +133,9 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
     } else if (req.type === 'android') {
       await runTask(
         framework,
-        compressPng ? '生成项目资源（PNG 无损压缩）' : '生成项目资源',
+        '生成项目资源',
         'asset-pipeline/pipeline.mjs',
-        pipelineArgs(project, { webPublic, compressPng }),
+        pipelineArgs(project, { webPublic }),
       );
       const args = [
         '--game-dir',
@@ -185,6 +185,7 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
     createdAt: now,
     lastAssetSyncAt: now,
     assetDigest: digest,
+    assetPipelineVersion: ASSET_PIPELINE_VERSION,
     meta: {
       base: req.base,
       cdn: req.cdn,
@@ -195,7 +196,6 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
       minSdk: req.minSdk,
       targetSdk: req.targetSdk,
       apkPath,
-      compressPng: Boolean(req.compressPng),
     },
   };
   await addExport(projectId, record);
@@ -229,95 +229,71 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
       continue;
     }
     present.push(item);
-    if (item.assetDigest !== digest || !item.lastAssetSyncAt) pending.push(item);
+    if (item.assetDigest !== digest || !item.lastAssetSyncAt || item.assetPipelineVersion !== ASSET_PIPELINE_VERSION) pending.push(item);
   }
 
-  // 1) 资源：只写有变化的工程（按是否开启 PNG 无损压缩分组，避免互相覆盖）
+  // 同步变化的资源，各平台共用同一次生成结果。
   if (pending.length > 0) {
-    const groups = [false, true]
-      .map((compressPng) => ({
-        compressPng,
-        items: pending.filter((item) => Boolean(item.meta?.compressPng) === compressPng),
-      }))
-      .filter((g) => g.items.length > 0);
+    const needsWebPublic = pending.some((item) => ['web', 'weixin', 'native', 'ios', 'android'].includes(item.type));
+    await runTask(framework, '同步项目资源', 'asset-pipeline/pipeline.mjs', pipelineArgs(project, {
+      webPublic: needsWebPublic ? path.join(project.gameDir, 'public') : undefined,
+    }));
 
-    for (const group of groups) {
+    for (const item of pending) {
+      const dir = exportDirOf(project, item);
+      if (item.type === 'web') {
+        await runTask(framework, `更新 Web 资源：${item.name}`, 'build-web.mjs', [
+          '--game-dir',
+          project.gameDir,
+          '--out',
+          dir,
+          '--framework',
+          framework,
+          '--assets-only',
+        ]);
+      } else if (item.type === 'weixin') {
+        await runTask(framework, `更新微信资源：${item.name}`, 'build-weixin.mjs', [
+          '--game-dir',
+          project.gameDir,
+          '--out',
+          dir,
+          '--framework',
+          framework,
+          '--assets-only',
+        ]);
+      } else if (item.type === 'native') {
+        await runTask(framework, `更新 Native 资源：${item.name}`, 'build-native.mjs', [
+          '--game-dir',
+          project.gameDir,
+          '--out',
+          dir,
+          '--framework',
+          framework,
+          '--assets-only',
+        ]);
+      } else if (item.type === 'ios') {
+        await runTask(framework, `更新 iOS 资源：${item.name}`, 'export-ios-project.mjs', [
+          '--game-dir',
+          project.gameDir,
+          '--out',
+          dir,
+          '--framework',
+          framework,
+          '--assets-only',
+        ]);
+      } else if (item.type === 'android') {
+        await runTask(framework, `更新 Android 资源：${item.name}`, 'export-android-project.mjs', [
+          '--game-dir',
+          project.gameDir,
+          '--out',
+          dir,
+          '--framework',
+          framework,
+          '--assets-only',
+        ]);
 
-      const needsWebPublic = group.items.some(
-        (item) =>
-          item.type === 'web' ||
-          item.type === 'weixin' ||
-          item.type === 'native' ||
-          item.type === 'ios' ||
-          item.type === 'android',
-      );
-
-      await runTask(
-        framework,
-        group.compressPng ? '同步项目资源（PNG 无损压缩）' : '同步项目资源',
-        'asset-pipeline/pipeline.mjs',
-        pipelineArgs(project, {
-          webPublic: needsWebPublic ? path.join(project.gameDir, 'public') : undefined,
-          compressPng: group.compressPng,
-        }),
-      );
-
-      for (const item of group.items) {
-        const dir = exportDirOf(project, item);
-        if (item.type === 'web') {
-          await runTask(framework, `更新 Web 资源：${item.name}`, 'build-web.mjs', [
-            '--game-dir',
-            project.gameDir,
-            '--out',
-            dir,
-            '--framework',
-            framework,
-            '--assets-only',
-          ]);
-        } else if (item.type === 'weixin') {
-          await runTask(framework, `更新微信资源：${item.name}`, 'build-weixin.mjs', [
-            '--game-dir',
-            project.gameDir,
-            '--out',
-            dir,
-            '--framework',
-            framework,
-            '--assets-only',
-          ]);
-        } else if (item.type === 'native') {
-          await runTask(framework, `更新 Native 资源：${item.name}`, 'build-native.mjs', [
-            '--game-dir',
-            project.gameDir,
-            '--out',
-            dir,
-            '--framework',
-            framework,
-            '--assets-only',
-          ]);
-        } else if (item.type === 'ios') {
-          await runTask(framework, `更新 iOS 资源：${item.name}`, 'export-ios-project.mjs', [
-            '--game-dir',
-            project.gameDir,
-            '--out',
-            dir,
-            '--framework',
-            framework,
-            '--assets-only',
-          ]);
-        } else if (item.type === 'android') {
-          await runTask(framework, `更新 Android 资源：${item.name}`, 'export-android-project.mjs', [
-            '--game-dir',
-            project.gameDir,
-            '--out',
-            dir,
-            '--framework',
-            framework,
-            '--assets-only',
-          ]);
-
-        } else {
-          throw new Error(`不支持的导出类型：${String(item.type)}`);
-        }
+      } else {
+        throw new Error(`不支持的导出类型：${String(item.type)}`);
       }
     }
   }
@@ -339,14 +315,14 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
       task: fakeTask(
 `${item.name}：${resourceChanged ? '资源与代码均已同步' : '资源未变化，代码已重打'}`,
       ),
-      record: { ...item, lastAssetSyncAt: syncedAt, assetDigest: digest },
+      record: { ...item, lastAssetSyncAt: syncedAt, assetDigest: digest, assetPipelineVersion: ASSET_PIPELINE_VERSION },
     });
   }
 
   const latest = await readProject(projectId);
   const updatedExports = latest.exports.map((item) => {
     if (!present.some((entry) => entry.id === item.id)) return item;
-    return { ...item, lastAssetSyncAt: syncedAt, assetDigest: digest };
+    return { ...item, lastAssetSyncAt: syncedAt, assetDigest: digest, assetPipelineVersion: ASSET_PIPELINE_VERSION };
   });
   await writeProject({ ...latest, exports: updatedExports });
   await touchAssets(projectId, digest, mode);
