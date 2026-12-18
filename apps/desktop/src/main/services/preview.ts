@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { lstat, readlink, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow } from '../../bridge/native-host';
 import type { PreviewInfo } from '../../shared/types';
 import { requireFrameworkRoot } from './framework';
 import { getWebPreviewMemory } from './process-memory';
@@ -40,17 +40,6 @@ function viteBin(framework: string): string {
  */
 export async function startPreview(projectId: string, gameDir: string, startPort = 5180): Promise<PreviewInfo> {
   stopPreview();
-  // 避开 electron-vite 开发服务器端口（默认 5173），否则 macOS IPv4/IPv6 双栈下
-  // 预览 iframe 会误连到客户端自身的 <App> 页面，导致 window.haots 为 undefined 报错
-  const rendererUrl = process.env.ELECTRON_RENDERER_URL;
-  if (rendererUrl) {
-    try {
-      const rendererPort = Number(new URL(rendererUrl).port);
-      if (rendererPort && startPort === rendererPort) startPort = rendererPort + 7;
-    } catch {
-      // ignore
-    }
-  }
   const framework = requireFrameworkRoot();
   const bin = viteBin(framework);
 
@@ -77,7 +66,6 @@ export async function startPreview(projectId: string, gameDir: string, startPort
     cwd: gameDir,
     env: {
       ...process.env,
-      ELECTRON_RUN_AS_NODE: '1',
       NODE_OPTIONS: '',
       HAOTS_FRAMEWORK: framework,
     },

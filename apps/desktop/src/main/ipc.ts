@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from '../bridge/native-host';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { AppSettings, CreateExportReq, CreateProjectReq, SyncAssetsReq } from '../shared/types';
@@ -212,7 +212,7 @@ export function registerIpcHandlers(getWindow: WindowGetter): void {
     await syncPreviewAssets(projectId);
   });
   ipcMain.handle('preview:stop', () => stopPreview());
-  ipcMain.handle('preview:state', () => previewState(getWindow()));
+  ipcMain.handle('preview:state', () => previewState(null));
   ipcMain.handle(
     'preview:startNative',
     async (_event, id: unknown, options?: { width?: number; height?: number }) => {
@@ -271,8 +271,6 @@ export function registerIpcHandlers(getWindow: WindowGetter): void {
 
   ipcMain.handle('app:version', () => ({
     app: app.getVersion(),
-    electron: process.versions.electron,
-    chrome: process.versions.chrome,
     node: process.versions.node,
   }));
 }

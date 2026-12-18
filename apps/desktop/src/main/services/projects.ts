@@ -1,7 +1,7 @@
 import { copyFile, cp, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { shell } from 'electron';
+import { shell } from '../../bridge/native-host';
 import type {
   CreateProjectReq,
   ExportRecord,

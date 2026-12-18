@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app } from '../bridge/native-host';
 import path from 'node:path';
 
 /**
@@ -6,9 +6,8 @@ import path from 'node:path';
  * prod：<app>/Contents/Resources/framework（extraResources）
  */
 export function frameworkRoot(): string {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, 'framework')
-    : path.join(app.getAppPath(), 'resources', 'framework');
+  if (process.env.HAOTS_FRAMEWORK_ROOT) return process.env.HAOTS_FRAMEWORK_ROOT;
+  return path.join(app.getAppPath(), 'resources', 'framework');
 }
 
 export function userDataPath(...segments: string[]): string {

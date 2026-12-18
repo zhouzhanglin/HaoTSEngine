@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 组装 Electron 客户端内置的框架目录（`apps/desktop/resources/framework`）。
+ * 组装 Tauri 客户端内置的框架目录（`apps/desktop/resources/framework`）。
  *
  * 输出布局：
  *

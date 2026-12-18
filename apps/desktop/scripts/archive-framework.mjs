@@ -1,0 +1,13 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const archive = path.join(root, 'src-tauri/resources/framework.tar.gz');
+const result = spawnSync('tar', ['-czf', archive, '-C', path.join(root, 'resources'), 'framework'], { stdio: 'inherit' });
+if (result.status !== 0) throw new Error('框架归档失败');
+const hash = createHash('sha256');
+for await (const chunk of createReadStream(archive)) hash.update(chunk);
+await writeFile(path.join(root, 'src-tauri/resources/framework.sha256'), hash.digest('hex'));

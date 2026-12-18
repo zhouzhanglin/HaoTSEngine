@@ -6,3 +6,9 @@ resources/platform-deps/
 resources/native-runners/
 *.log
 .DS_Store
+
+out-ui/
+src-tauri/target/
+src-tauri/resources/*
+!src-tauri/resources/.gitkeep
+resources/node-runtime-cache/

@@ -11,7 +11,7 @@
 - `packages/physics-rapier` 提供 Rapier 物理实现。
 - `games/` 包含示例游戏。
 - `tools/` 提供资源处理、构建和项目模板。
-- `apps/desktop/` 是 Electron Studio。
+- `apps/desktop/` 是 Rust / Tauri Studio。
 
 ## 开始使用
 

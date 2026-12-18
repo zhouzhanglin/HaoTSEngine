@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { app } from 'electron';
+import { app } from '../../bridge/native-host';
 import path from 'node:path';
 import type { AssetEditorInfo } from '../../shared/types';
 import { requireFrameworkRoot } from './framework';
@@ -31,7 +31,7 @@ export async function startAssetEditor(projectId: string, assetsDir: string): Pr
     [script, '--assets', assetsDir, '--port', '0', '--backup-dir', backupDir],
     {
       cwd: framework,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '' },
+      env: { ...process.env, NODE_OPTIONS: '' },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     },

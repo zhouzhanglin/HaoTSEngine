@@ -1,0 +1,37 @@
+{
+  "productName": "HaoTS Studio",
+  "version": "0.1.0",
+  "identifier": "com.haots.studio",
+  "build": {
+    "beforeDevCommand": "npm run ui:dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run prepare:framework && npm run service:build && npm run archive:framework && npm run ui:build",
+    "frontendDist": "../out-ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "HaoTS Studio",
+        "width": 1440,
+        "height": 920,
+        "minWidth": 1100,
+        "minHeight": 720
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "resources": {
+      "resources/": "service/"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

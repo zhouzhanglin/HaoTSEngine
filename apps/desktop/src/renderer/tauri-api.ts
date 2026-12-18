@@ -1,8 +1,26 @@
-import { contextBridge, ipcRenderer } from 'electron';
 import type { HaotsApi, TaskLogChunk, TaskResult } from '../shared/types';
 
-const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> =>
-  ipcRenderer.invoke(channel, ...args) as Promise<T>;
+type Tauri = {
+  core: { invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> };
+  event: { listen<T>(event: string, callback: (event: { payload: T }) => void): Promise<() => void> };
+};
+const tauri = (window as unknown as { __TAURI__: Tauri }).__TAURI__;
+const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> => {
+  if (channel === 'dialog:pickDirectory' || channel === 'dialog:pickFile') {
+    const options = (args[0] ?? {}) as { title?: string; defaultPath?: string; filters?: unknown };
+    return tauri.core.invoke<T>('pick_path', { directory: channel === 'dialog:pickDirectory', ...options });
+  }
+  return tauri.core.invoke<T>('invoke_service', { channel, args });
+};
+function listen<T>(event: string, callback: (value: T) => void): () => void {
+  let disposed = false;
+  let unlisten: (() => void) | undefined;
+  void tauri.event.listen<T>(event, ({ payload }) => callback(payload)).then((stop) => {
+    if (disposed) stop();
+    else unlisten = stop;
+  });
+  return () => { disposed = true; unlisten?.(); };
+}
 
 const api: HaotsApi = {
   framework: {
@@ -53,16 +71,8 @@ const api: HaotsApi = {
   tasks: {
     cancel: (taskId) => invoke('tasks:cancel', taskId),
     running: () => invoke('tasks:running'),
-    onLog: (callback) => {
-      const listener = (_event: unknown, chunk: TaskLogChunk) => callback(chunk);
-      ipcRenderer.on('tasks:log', listener);
-      return () => ipcRenderer.off('tasks:log', listener);
-    },
-    onDone: (callback) => {
-      const listener = (_event: unknown, result: TaskResult) => callback(result);
-      ipcRenderer.on('tasks:done', listener);
-      return () => ipcRenderer.off('tasks:done', listener);
-    },
+    onLog: (callback) => listen<TaskLogChunk>('tasks:log', callback),
+    onDone: (callback) => listen<TaskResult>('tasks:done', callback),
   },
   dialog: {
     pickDirectory: (options) => invoke('dialog:pickDirectory', options),
@@ -74,4 +84,4 @@ const api: HaotsApi = {
   },
 };
 
-contextBridge.exposeInMainWorld('haots', api);
+window.haots = api;

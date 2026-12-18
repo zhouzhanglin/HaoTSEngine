@@ -15,16 +15,9 @@ export interface NodeRunHandle {
   pid: number | undefined;
 }
 
-/**
- * 用 Electron 自带的 Node 执行 `tools/*.mjs`。
- *
- * `ELECTRON_RUN_AS_NODE=1` 让 Electron 可执行文件退化成纯 Node 运行时，
- * 于是安装包里不需要再带一份独立的 node。
- */
 export function runNode(options: NodeRunOptions): NodeRunHandle {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    ELECTRON_RUN_AS_NODE: '1',
     NODE_OPTIONS: '',
     FORCE_COLOR: '0',
     ...options.env,
