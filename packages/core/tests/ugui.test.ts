@@ -145,6 +145,31 @@ describe('RectTransform 锚点解析', () => {
     expect(t.contains(220, 130)).toBe(false); // 上边界外
   });
 
+  it('命中区域继承父节点的缩放', () => {
+    const root = new UGUIRoot(new RecordingUGUIRenderer(), { viewport: { width: 400, height: 300 } });
+    const parent = root.create('parent');
+    parent.transform.pivot.x = 0;
+    parent.transform.pivot.y = 0;
+    parent.transform.anchoredPosition.x = -200;
+    parent.transform.anchoredPosition.y = -150;
+    parent.transform.sizeDelta.x = 200;
+    parent.transform.sizeDelta.y = 200;
+    parent.transform.localScale.x = 0.5;
+    parent.transform.localScale.y = 0.5;
+    const child = root.create('child', parent);
+    child.transform.pivot.x = 0;
+    child.transform.pivot.y = 0;
+    child.transform.anchorMin.x = child.transform.anchorMax.x = 0;
+    child.transform.anchorMin.y = child.transform.anchorMax.y = 0;
+    child.transform.anchoredPosition.x = 100;
+    child.transform.anchoredPosition.y = 100;
+    child.transform.sizeDelta.x = 20;
+    child.transform.sizeDelta.y = 20;
+    root.update();
+    expect(child.transform.contains(55, 55)).toBe(true);
+    expect(child.transform.contains(105, 105)).toBe(false);
+  });
+
   it('setParent(worldPositionStays=true) 保持世界位置', () => {
     const renderer = new RecordingUGUIRenderer();
     const root = new UGUIRoot(renderer, { viewport: { width: 200, height: 100 } });

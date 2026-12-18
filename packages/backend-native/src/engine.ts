@@ -178,11 +178,15 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
   let lastWinW = 0;
   let lastWinH = 0;
   let lastWinDpr = 0;
+  let lastDrawableW = 0;
+  let lastDrawableH = 0;
   const resize = (): void => {
     const m = host.getWindowMetrics();
     lastWinW = m.width;
     lastWinH = m.height;
     lastWinDpr = m.pixelRatio || 1;
+    lastDrawableW = m.drawableWidth ?? 0;
+    lastDrawableH = m.drawableHeight ?? 0;
     renderer.setPixelRatio(Math.max(lastWinDpr, 1));
     renderer.setSize(m.width, m.height, false);
     syncTargetSizes();
@@ -191,7 +195,8 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
   const syncWindowResizeIfNeeded = (): void => {
     const m = host.getWindowMetrics();
     const dpr = m.pixelRatio || 1;
-    if (m.width !== lastWinW || m.height !== lastWinH || Math.abs(dpr - lastWinDpr) > 0.01) {
+    if (m.width !== lastWinW || m.height !== lastWinH || Math.abs(dpr - lastWinDpr) > 0.01 ||
+        (m.drawableWidth ?? 0) !== lastDrawableW || (m.drawableHeight ?? 0) !== lastDrawableH) {
       resize();
     }
   };

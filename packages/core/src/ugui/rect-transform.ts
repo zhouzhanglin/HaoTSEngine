@@ -234,6 +234,20 @@ export class RectTransform {
    * 若任一轴 localScale 为 0 返回 null。
    */
   worldToLocalPoint(worldX: number, worldY: number): UGUIVector2 | null {
+    // 布局矩形保留未缩放坐标，依次撤销从根到当前节点的缩放。
+    const ancestors: RectTransform[] = [];
+    for (let parent = this.parent; parent; parent = parent.transform.parent) {
+      const t = parent.transform;
+      if (t.localScale.x !== 1 || t.localScale.y !== 1) ancestors.push(t);
+    }
+    for (let i = ancestors.length - 1; i >= 0; i--) {
+      const t = ancestors[i];
+      if (t.localScale.x === 0 || t.localScale.y === 0) return null;
+      const px = t._worldRect.x + t.pivot.x * t._worldRect.width;
+      const py = t._worldRect.y + t.pivot.y * t._worldRect.height;
+      worldX = px + (worldX - px) / t.localScale.x;
+      worldY = py + (worldY - py) / t.localScale.y;
+    }
     if (this.localScale.x === 0 || this.localScale.y === 0) return null;
     const rect = this._worldRect;
     const pivotX = rect.x + this.pivot.x * rect.width;

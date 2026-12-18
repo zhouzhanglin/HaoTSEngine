@@ -60,11 +60,11 @@ export class EventSystem {
         this.handlePress(pointerId, state);
       } else if (state.down) {
         this.handleDragMove(pointerId, state);
-      } else if (state.released) {
-        this.handleRelease(pointerId, state);
-      } else {
+      } else if (!state.released) {
         this.handleHoverMove(pointerId, state);
       }
+      // 原生事件队列可能在同一帧收到按下和抬起。
+      if (state.released) this.handleRelease(pointerId, state);
     }
     this.handleScroll(input);
     // 选中项优先消费输入（InputField 等），消费后本帧不再导航/Submit
@@ -94,7 +94,7 @@ export class EventSystem {
 
   private handlePress(pointerId: number, state: IPointerState): void {
     const track = this.track(pointerId);
-    track.position = { x: state.x, y: state.y };
+    track.position = { x: state.downX, y: state.downY };
     track.pressPosition = { x: state.downX, y: state.downY };
     track.delta = { x: 0, y: 0 };
 

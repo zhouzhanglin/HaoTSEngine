@@ -16,7 +16,7 @@ export interface NativeHostApi {
   decodeImage(pathOrBytes: string | ArrayBuffer | ArrayBufferView): HTMLImageElement | null;
   parseGltf(buffer: ArrayBuffer, baseDir?: string): { scene: unknown; animations: unknown[] };
   parseRgbe(buffer: ArrayBuffer): unknown;
-  getWindowMetrics(): { width: number; height: number; pixelRatio: number };
+  getWindowMetrics(): { width: number; height: number; pixelRatio: number; drawableWidth?: number; drawableHeight?: number };
   getSafeArea(): {
     x: number; y: number; width: number; height: number;
     top: number; right: number; bottom: number; left: number;

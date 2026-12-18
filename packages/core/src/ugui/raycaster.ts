@@ -2,9 +2,9 @@ import { UGUIComponent } from './component';
 import { Canvas } from './canvas';
 import { CanvasGroup } from './canvas-group';
 import { Graphic, MeshGraphic } from './graphic';
-import { containsPoint, intersectRect, Mask, RectMask2D } from './mask';
+import { Mask, RectMask2D } from './mask';
 import type { UGUIObject } from './object';
-import type { UGUIRect, UGUIVector2 } from './types';
+import type { UGUIVector2 } from './types';
 
 export interface UGUIRaycastResult {
   /** 命中的 Graphic */
@@ -37,7 +37,7 @@ export class GraphicRaycaster extends UGUIComponent {
     };
 
     const hits: UGUIRaycastResult[] = [];
-    this.collect(element, localPoint, hits, null, false);
+    this.collect(element, localPoint, hits, false);
     // renderOrder 大者后绘制、显示在上层，命中优先
     hits.sort((a, b) => b.element.transform.renderOrder - a.element.transform.renderOrder);
     return hits;
@@ -47,7 +47,6 @@ export class GraphicRaycaster extends UGUIComponent {
     element: UGUIObject,
     point: UGUIVector2,
     hits: UGUIRaycastResult[],
-    inheritedClip: UGUIRect | null,
     inheritedBlocked: boolean,
   ): void {
     if (!element.activeInHierarchy) return;
@@ -59,17 +58,12 @@ export class GraphicRaycaster extends UGUIComponent {
       ? (group.ignoreParentGroups ? false : inheritedBlocked) || !group.blocksRaycasts
       : inheritedBlocked;
 
-    // RectMask2D / Mask 同时裁剪自身与后代（与 Unity 一致）
+    // 遮罩与子节点使用同一套包含父级缩放的坐标变换。
     const mask = element.getComponent(RectMask2D) ?? element.getComponent(Mask);
-    let clip = inheritedClip;
-    if (mask && mask.enabled) {
-      const rect = element.transform.worldRect;
-      clip = clip ? intersectRect(clip, rect) : { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-    }
+    if (mask && mask.enabled && !element.transform.contains(point.x, point.y)) return;
 
-    const insideClip = !clip || containsPoint(clip, point.x, point.y);
     const graphic = element.components.find((c): c is Graphic => c instanceof Graphic && c.raycastTarget);
-    if (graphic && !blocked && insideClip) {
+    if (graphic && !blocked) {
       let hit = false;
       if (graphic instanceof MeshGraphic && graphic.raycastMesh) {
         const local = element.transform.worldToLocalPoint(point.x, point.y);
@@ -86,7 +80,7 @@ export class GraphicRaycaster extends UGUIComponent {
     }
 
     for (const child of element.transform.children) {
-      this.collect(child, point, hits, clip, blocked);
+      this.collect(child, point, hits, blocked);
     }
   }
 }

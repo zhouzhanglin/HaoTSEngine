@@ -203,3 +203,17 @@ describe('UGUIPointerEventData.button', () => {
     expect(input.activePointers).not.toContain(-2);
   });
 });
+
+it('同一帧收到触摸按下和抬起时派发点击', () => {
+  const { input, root, canvas } = createRoot();
+  const object = root.create('probe', canvas);
+  place(object, 0, 0, 100, 40);
+  object.addComponent(new Image());
+  const probe = object.addComponent(new ClickProbe());
+  root.update(0);
+  frame(root, input, () => {
+    input.pointerPress(50, 20, 7);
+    input.pointerRelease(7);
+  });
+  expect(probe.clicks).toHaveLength(1);
+});
