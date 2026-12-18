@@ -87,7 +87,7 @@ export interface WxApi {
     fail?: (error: { errMsg?: string }) => void;
   }): void;
   getWindowInfo?(): WxWindowInfo;
-  getSystemInfoSync?(): WxWindowInfo & { sdkVersion?: string };
+  getSystemInfoSync?(): WxWindowInfo & { sdkVersion?: string; platform?: string };
   getStorageSync(key: string): any;
   setStorageSync(key: string, value: any): void;
   removeStorageSync(key: string): void;

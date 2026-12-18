@@ -326,3 +326,6 @@ export type {
   UGUIRaycastResult,
   VerticalOverflow,
 } from './ugui';
+
+export { getRuntimePlatform, setRuntimePlatform, normalizeOS } from './runtime-platform';
+export type { RuntimePlatform, RuntimeKind, OperatingSystem } from './runtime-platform';

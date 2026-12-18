@@ -1,3 +1,5 @@
+import { normalizeOS, setRuntimePlatform } from '@haots/core';
+import { installWxGameBridge } from './bridge';
 import * as THREE from 'three';
 import {
   SYSTEM_FONT_FAMILY,
@@ -371,9 +373,17 @@ function readRuntimeConfigFile(): Partial<Record<string, unknown>> {
   }
 }
 
+let platformDetected = false;
+
 export function installWeixinPlatform(options: WeixinPlatformOptions = {}): void {
   if (!hasWx()) {
     throw new Error('[HaoTSGame] installWeixinPlatform() 只能在微信小游戏里调用（找不到 wx）');
+  }
+  if (!platformDetected) {
+    const info = getWx().getSystemInfoSync?.();
+    setRuntimePlatform({ runtime: 'weixin', os: normalizeOS(info?.platform) });
+    installWxGameBridge();
+    platformDetected = true;
   }
   // 先把 config.json 里的可调项合进来（覆盖构建注入值），再决定资产基址等结构项
   setWeixinRuntimeConfig(readRuntimeConfigFile());

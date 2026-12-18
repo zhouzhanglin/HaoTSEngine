@@ -1,3 +1,4 @@
+import { normalizeOS, setRuntimePlatform } from '@haots/core';
 import {
   DEFAULT_FONT_FAMILY,
   setThreePlatform,
@@ -6,6 +7,7 @@ import {
 } from '@haots/backend-three/platform';
 
 export interface NativeHostApi {
+  getPlatform?(): string;
   createCanvas(width?: number, height?: number): HTMLCanvasElement;
   readText(path: string): string | null;
   readBytes(path: string): ArrayBuffer | null;
@@ -115,6 +117,7 @@ export function installNativePlatform(options: { assetBase?: string } = {}): voi
   installed = true;
 
   const host = getNativeHost();
+  setRuntimePlatform({ runtime: 'native', os: normalizeOS(host.getPlatform?.()) });
   const g = globalThis as { __HAOTS_ASSET_BASE__?: string };
   g.__HAOTS_ASSET_BASE__ = options.assetBase ?? 'assets';
 

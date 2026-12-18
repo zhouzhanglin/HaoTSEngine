@@ -4,3 +4,4 @@ export { NativeInput } from './input';
 export { NativeAudio } from './audio';
 export { NativeStorage } from './storage';
 export { NativePhysicsWorld } from './physics';
+export { jsCallNative, onNativeEvent, type NativeCallOptions } from './bridge';

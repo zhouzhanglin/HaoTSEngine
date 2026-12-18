@@ -1,3 +1,4 @@
+<!-- haots-doc-version: 10 -->
 # HaoTSGame
 
 跨平台 TypeScript 游戏框架。游戏逻辑依赖 `@haots/core`，通过平台入口创建引擎。支持 Web（Three.js）、微信小游戏和 HaoEngineCpp 原生端。HaoTS Studio 提供项目管理、资源编辑、预览与导出。
@@ -47,3 +48,46 @@ npm run client:dev
 ```
 
 导出支持 Web、微信、Native、iOS 和 Android。同步会更新代码包与资源。移动端导出使用 HaoEngineCpp 模板。
+
+## 平台判断与双向桥接
+
+游戏逻辑从 `@haots/core` 获取缓存的平台信息。后端入口在创建游戏前初始化它。微信运行环境和操作系统分别判断，微信也可以运行在 iOS、Android 或开发者工具中。
+
+```ts
+import { getRuntimePlatform } from '@haots/core';
+
+const { runtime, os } = getRuntimePlatform();
+// runtime: web | weixin | native | unknown
+// os: ios | android | mac | windows | linux | unknown
+if (runtime === 'weixin') { /* 微信功能 */ }
+if (os === 'ios') { /* iOS 功能 */ }
+```
+
+重复读取只返回 JS 缓存。微信在安装时读取系统信息，原生端通过 HaoEngineCpp 的 `getPlatform` 获取系统类型。旧版原生宿主未提供该接口时返回 `unknown`，需重新编译宿主。微信开发者工具可能报告 `unknown`。
+
+### 原生桥接
+
+```ts
+import { jsCallNative, onNativeEvent } from '@haots/backend-native';
+
+const model = await jsCallNative<string>('getDeviceModel', null, { timeoutMs: 5000 });
+const unsubscribe = onNativeEvent<{ level: number }>('batteryChanged', data => {
+  console.log(data.level);
+});
+// 场景销毁时调用 unsubscribe()
+```
+
+参数和结果必须可 JSON 序列化。宿主须注册同名方法，未知方法应拒绝请求。超时释放 JS 等待，宿主已开始的操作可能继续执行。Android 使用 `HaoNativeBridge`，iOS 使用 `hao_bridge_set_handler`、`hao_bridge_resolve`、`hao_bridge_reject` 和 `hao_bridge_emit`。宿主注册和线程规则见 HaoEngineCpp 的 `docs/native-bridge.md`。桌面原生宿主需要自行注册处理器。
+
+### 微信桥接
+
+```ts
+import { wxCallNative, onWxEvent, registerGameMethod } from '@haots/backend-weixin';
+
+const { code } = await wxCallNative<{ code: string }>('login', {}, { timeoutMs: 5000 });
+const off = onWxEvent('show', () => console.log('前台'));
+const unregister = registerGameMethod('getScore', () => 42);
+// 不再使用时调用 off() 和 unregister()
+```
+
+`wxCallNative` 支持 login、getUserInfo、showToast、showModal、vibrateShort、vibrateLong、requestPayment，实际可用性取决于微信版本、权限和配置。调用遵循微信 API 的 success/fail 约定。事件支持 show 和 hide。宿主集成代码与游戏处于同一 JS 上下文时，可通过 `globalThis.__HAOTS_WX_BRIDGE__.callGame('getScore')` 调用已注册的方法，返回 Promise。微信自身不会自动调用此入口。跨上下文调用需要业务自行接入微信开放的数据通道。

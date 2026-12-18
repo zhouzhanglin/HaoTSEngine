@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import {
   DESIGN_RESOLUTION,
+  getRuntimePlatform,
+  normalizeOS,
+  setRuntimePlatform,
   EngineBase,
   NullPhysicsWorld,
   UGUIRoot,
@@ -103,6 +106,11 @@ function resolveUiReference(options: ThreeEngineOptions): {
  * 游戏代码只通过 IEngine 使用它，永远不需要知道 three 的存在。
  */
 export function createThreeEngine(options: ThreeEngineOptions = {}): ThreeEngineHandle {
+  // WeChat installs its own runtime before creating the shared Three engine.
+  if (getRuntimePlatform().runtime === 'unknown') {
+    const nav = (globalThis as { navigator?: { userAgent?: string } }).navigator;
+    setRuntimePlatform({ runtime: 'web', os: normalizeOS(nav?.userAgent) });
+  }
   const container = options.container ?? document.body;
   const canvas = options.canvas ?? getThreePlatform().createCanvas();
 

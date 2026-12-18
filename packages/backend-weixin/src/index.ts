@@ -39,3 +39,5 @@ export { installWebGlobals } from './web-globals';
 export { getWeixinRuntimeConfig, setWeixinRuntimeConfig } from './config';
 export type { WeixinRuntimeConfig } from './config';
 export { getWx, hasWx, runtimeRequire } from './wx';
+
+export { wxCallNative, onWxEvent, registerGameMethod, callGame, installWxGameBridge, type WxCallOptions } from './bridge';
