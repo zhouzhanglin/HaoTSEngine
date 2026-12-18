@@ -47,7 +47,8 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
   const canvas = host.createCanvas(initial.width, initial.height);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: options.antialias ?? true });
-  const pixelRatio = options.pixelRatio ?? Math.min(Math.max(initial.pixelRatio || 1, 1), 3);
+  // 默认 framebuffer 必须使用实际 drawable 像素比。
+  const pixelRatio = Math.max(initial.pixelRatio || 1, 1);
   renderer.setPixelRatio(pixelRatio);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -165,8 +166,11 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
   const bufferSize = new THREE.Vector2();
   const syncTargetSizes = (): void => {
     renderer.getDrawingBufferSize(bufferSize);
-    const w = Math.max(1, Math.floor(bufferSize.x));
-    const h = Math.max(1, Math.floor(bufferSize.y));
+    const drawableRatio = Math.max(renderer.getPixelRatio(), 1);
+    const renderRatio = Math.min(drawableRatio, Math.max(options.pixelRatio ?? Math.min(drawableRatio, 2), 0.1));
+    const scale = renderRatio / drawableRatio;
+    const w = Math.max(1, Math.floor(bufferSize.x * scale));
+    const h = Math.max(1, Math.floor(bufferSize.y * scale));
     if (sceneTarget.width !== w || sceneTarget.height !== h) sceneTarget.setSize(w, h);
     if (compositeTarget.width !== w || compositeTarget.height !== h) compositeTarget.setSize(w, h);
   };
@@ -179,7 +183,7 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
     lastWinW = m.width;
     lastWinH = m.height;
     lastWinDpr = m.pixelRatio || 1;
-    renderer.setPixelRatio(options.pixelRatio ?? Math.min(Math.max(lastWinDpr, 1), 2));
+    renderer.setPixelRatio(Math.max(lastWinDpr, 1));
     renderer.setSize(m.width, m.height, false);
     syncTargetSizes();
     scene.setAspect(m.width / Math.max(m.height, 1));
