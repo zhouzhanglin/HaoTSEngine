@@ -8,7 +8,6 @@ import type {
   ExportRunResult,
   SyncAssetsReq,
   TaskResult,
-  UnityVariant,
 } from '../../shared/types';
 import { toRelPath } from '../paths';
 import { loadSettings } from '../settings';
@@ -46,12 +45,10 @@ async function runTask(framework: string, label: string, script: string, args: s
 
 function pipelineArgs(
   project: ProjectPaths,
-  options: { webPublic?: string; unityRes?: string[]; cleanUnity?: boolean; compressPng?: boolean },
+  options: { webPublic?: string; compressPng?: boolean },
 ): string[] {
   const args = ['--assets', project.assetsDir];
   if (options.webPublic) args.push('--web-public', options.webPublic);
-  for (const dir of options.unityRes ?? []) args.push('--unity-res', dir);
-  if (options.cleanUnity) args.push('--clean-unity-res');
   if (options.compressPng) args.push('--compress-png');
   return args;
 }
@@ -71,7 +68,6 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
   const settings = await loadSettings();
   const project = await projectPaths(projectId);
   const name = assertExportName(req.name);
-  const variant: UnityVariant = req.unityVariant ?? 'unity6';
 
   const targetRoot = req.outRoot
     ? path.resolve(req.outRoot)
@@ -165,44 +161,7 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
         'export-android-project.mjs',
         args,
       );
-    } else if (req.type === 'unity') {
-      // 与框架 build:unity 一致：场景名 = 游戏目录名，bundle 名 = haots-<游戏目录名>.js
-      const gameDirName = path.basename(project.gameDir);
-      const safeGameName = /^[A-Za-z0-9_-]+$/.test(gameDirName) ? gameDirName : projectId;
-      const bundleName = `haots-${safeGameName}.js`;
-      await runTask(framework, `复制 Unity ${variant} 工程：${name}`, 'export-unity-project.mjs', [
-        '--variant',
-        variant,
-        '--out',
-        outDir,
-        '--framework',
-        framework,
-        '--force',
-        '--name',
-        name,
-        '--bundle-name',
-        bundleName,
-        '--scene-name',
-        safeGameName,
-      ]);
-      const resources = path.join(outDir, 'Assets/HaoTS/Resources');
-      await runTask(
-        framework,
-        compressPng ? '写入 Unity 资源（PNG 无损压缩）' : '写入 Unity 资源',
-        'asset-pipeline/pipeline.mjs',
-        pipelineArgs(project, { unityRes: [resources], cleanUnity: true, compressPng }),
-      );
-      await runTask(framework, `生成 Unity 代码包：${name}`, 'build-unity.mjs', [
-        '--game-dir',
-        project.gameDir,
-        '--resources-dir',
-        resources,
-        '--framework',
-        framework,
-        '--out',
-        `haots-${safeGameName}.js`,
-        '--no-scene',
-      ]);
+
     } else {
       throw new Error(`不支持的导出类型：${String(req.type)}`);
     }
@@ -223,7 +182,6 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
     type: req.type,
     name,
     relPath: toRelPath(project.dir, outDir),
-    unityVariant: req.type === 'unity' ? variant : undefined,
     createdAt: now,
     lastAssetSyncAt: now,
     assetDigest: digest,
@@ -250,7 +208,6 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
  * 同步到已导出的工程：重建有变化的资源，并**重新打包代码包**。
  *
  * 资源按摘要增量（没变化就不重写）；代码每次都重打，所以改完 `src/**` 点一次也能生效。
- * 不会重新导出工程（Unity 不再复制 260MB 的 Puerts）。
  */
 export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promise<ExportRunResult[]> {
   const framework = requireFrameworkRoot();
@@ -285,9 +242,7 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
       .filter((g) => g.items.length > 0);
 
     for (const group of groups) {
-      const unityTargets = group.items
-        .filter((item) => item.type === 'unity')
-        .map((item) => path.join(exportDirOf(project, item), 'Assets/HaoTS/Resources'));
+
       const needsWebPublic = group.items.some(
         (item) =>
           item.type === 'web' ||
@@ -303,8 +258,6 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
         'asset-pipeline/pipeline.mjs',
         pipelineArgs(project, {
           webPublic: needsWebPublic ? path.join(project.gameDir, 'public') : undefined,
-          unityRes: unityTargets,
-          cleanUnity: unityTargets.length > 0,
           compressPng: group.compressPng,
         }),
       );
@@ -361,8 +314,7 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
             framework,
             '--assets-only',
           ]);
-        } else if (item.type === 'unity') {
-          console.log(`[export] Unity 资源已写入 ${dir}，请在 Unity 内重新导入`);
+
         } else {
           throw new Error(`不支持的导出类型：${String(item.type)}`);
         }
@@ -385,9 +337,7 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
     const resourceChanged = pending.includes(item);
     results.push({
       task: fakeTask(
-        item.type === 'unity'
-          ? `${item.name}：${resourceChanged ? '资源已写入，' : ''}代码包已更新，请在 Unity 内触发刷新`
-          : `${item.name}：${resourceChanged ? '资源与代码均已同步' : '资源未变化，代码已重打'}`,
+`${item.name}：${resourceChanged ? '资源与代码均已同步' : '资源未变化，代码已重打'}`,
       ),
       record: { ...item, lastAssetSyncAt: syncedAt, assetDigest: digest },
     });
@@ -406,7 +356,6 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
 /**
  * 重新打包单个导出工程的代码包，写入已有工程（不复制工程、不重建资源）。
  *
- * Web / 微信用 `--code-only`，Unity 直接重跑 `build-unity.mjs`。
  */
 async function runCodeSync(
   framework: string,
@@ -433,21 +382,7 @@ async function runCodeSync(
   } else if (item.type === 'android') {
     const args = ['--game-dir', project.gameDir, '--out', dir, '--framework', framework, '--code-only'];
     await runTask(framework, `更新 Android 代码：${item.name}`, 'export-android-project.mjs', args);
-  } else if (item.type === 'unity') {
-    // 与完整导出同一套命名：bundle = haots-<游戏目录名>.js
-    const gameDirName = path.basename(project.gameDir);
-    const safeGameName = /^[A-Za-z0-9_-]+$/.test(gameDirName) ? gameDirName : projectId;
-    await runTask(framework, `更新 Unity 代码包：${item.name}`, 'build-unity.mjs', [
-      '--game-dir',
-      project.gameDir,
-      '--resources-dir',
-      path.join(dir, 'Assets/HaoTS/Resources'),
-      '--framework',
-      framework,
-      '--out',
-      `haots-${safeGameName}.js`,
-      '--no-scene',
-    ]);
+
   } else {
     throw new Error(`不支持的导出类型：${String(item.type)}`);
   }

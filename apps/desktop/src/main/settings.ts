@@ -47,7 +47,7 @@ function normalize(raw: Partial<AppSettings> | undefined): AppSettings {
     previewLandscape: Boolean(merged.previewLandscape),
     exportTab:
       merged.exportTab === 'weixin' ||
-      merged.exportTab === 'unity' ||
+
       merged.exportTab === 'native' ||
       merged.exportTab === 'ios' ||
       merged.exportTab === 'android'

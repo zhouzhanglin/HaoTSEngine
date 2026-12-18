@@ -25,7 +25,7 @@ const api: HaotsApi = {
   assets: {
     openEditor: (projectId) => invoke('assets:openEditor', projectId),
     closeEditor: () => invoke('assets:closeEditor'),
-    runPipeline: (projectId, unityProjectIds) => invoke('assets:runPipeline', projectId, unityProjectIds),
+    runPipeline: (projectId) => invoke('assets:runPipeline', projectId),
     digest: (projectId) => invoke('assets:digest', projectId),
   },
   exports: {

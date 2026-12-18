@@ -130,14 +130,6 @@ function findAndroidNdk(sdkDir) {
     }
     candidates.push(path.join(sdkDir, 'ndk-bundle'));
   }
-  // Unity Hub AndroidPlayer NDK 回退探测
-  const unityEditorsDir = '/Applications/Unity/Hub/Editor';
-  if (process.platform === 'darwin' && existsSync(unityEditorsDir)) {
-    const editors = readdirSync(unityEditorsDir).sort().reverse();
-    for (const ed of editors) {
-      candidates.push(path.join(unityEditorsDir, ed, 'PlaybackEngines/AndroidPlayer/NDK'));
-    }
-  }
   return (
     candidates.find(
       (p) => p && (existsSync(path.join(p, 'source.properties')) || existsSync(path.join(p, 'ndk-build'))),

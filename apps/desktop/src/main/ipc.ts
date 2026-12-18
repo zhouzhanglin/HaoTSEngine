@@ -51,7 +51,7 @@ function sendToRenderer(getWindow: WindowGetter, channel: string, payload: unkno
   if (window && !window.isDestroyed()) window.webContents.send(channel, payload);
 }
 
-/** 把 pipeline 的输出目标收集起来：Web/微信写 game/public，Unity 写各导出工程的 Resources */
+/** 把 pipeline 的输出目标收集起来：Web/微信写 game/public */
 async function pipelineTargets(projectId: string, exportIds?: string[]) {
   const project = await projectPaths(projectId);
   const record = await readProject(projectId);
@@ -68,9 +68,7 @@ async function pipelineTargets(projectId: string, exportIds?: string[]) {
     )
       ? path.join(project.gameDir, 'public')
       : undefined,
-    unityRes: exports
-      .filter((item) => item.type === 'unity')
-      .map((item) => path.join(exportDirOf(project, item), 'Assets/HaoTS/Resources')),
+
   };
 }
 
@@ -115,7 +113,6 @@ export function registerIpcHandlers(getWindow: WindowGetter): void {
     const framework = frameworkRoot();
     const args = ['--assets', targets.project.assetsDir];
     if (targets.webPublic) args.push('--web-public', targets.webPublic);
-    for (const dir of targets.unityRes) args.push('--unity-res', dir);
     const result = await tasks.start({
       label: '运行资源管线',
       script: path.join(framework, 'tools/asset-pipeline/pipeline.mjs'),

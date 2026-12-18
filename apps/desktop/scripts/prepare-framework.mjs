@@ -11,14 +11,9 @@
  *     node_modules/               # 构建与预览依赖（esbuild / vite / three …）
  *     assets/fonts + manifest.json
  *     weixin/                     # 微信工程模板（不含构建产物）
- *     unity-templates/unity2022/  # Unity 工程（不含 Packages/core、Packages/v8）
- *     unity-templates/unity6/
- *     puerts-shared/core/         # 两个 Unity 工程共用的 Puerts 核心包
- *     puerts-shared/v8/           # V8 后端（iOS jitless / Android / 桌面）
  *
  * 用法：
  *   node apps/desktop/scripts/prepare-framework.mjs
- *   node apps/desktop/scripts/prepare-framework.mjs --skip-unity          # 调试：只复制代码与工具
  *   node apps/desktop/scripts/prepare-framework.mjs --skip-node-modules   # 依赖由外部提供
  *   node apps/desktop/scripts/prepare-framework.mjs --out /tmp/framework
  */
@@ -29,7 +24,6 @@ import { fileURLToPath } from 'node:url';
 import { copyTree, makeProgressPrinter } from '../../../tools/lib/copy-tree.mjs';
 import {
   makeFrameworkFilter,
-  makeUnityTemplateFilter,
 } from '../../../tools/lib/framework-files.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -42,7 +36,6 @@ const valueOf = (name, fallback) => {
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 };
 const outDir = path.resolve(valueOf('--out', path.join(appDir, 'resources/framework')));
-const skipUnity = args.includes('--skip-unity');
 const skipNodeModules = args.includes('--skip-node-modules');
 const nativeRunnerArg = valueOf('--native-runner', '');
 const defaultRunnerName = process.platform === 'win32' ? 'hao_runner.exe' : 'hao_runner';
@@ -53,10 +46,7 @@ const defaultNativeRunner = path.resolve(root, '../HaoEngineCpp/build', defaultR
  */
 const fresh = args.includes('--fresh');
 
-const UNITY_TEMPLATES = [
-  { variant: 'unity6', project: 'unity6-bridge' },
-  { variant: 'unity2022', project: 'unity2022-bridge' },
-];
+
 
 async function exists(target) {
   try {
@@ -105,31 +95,6 @@ async function copyNodeModules() {
   });
 }
 
-async function copyUnityTemplates() {
-  const unityFilter = makeUnityTemplateFilter();
-  for (const { variant, project } of UNITY_TEMPLATES) {
-    const from = path.join(root, project);
-    if (!existsSync(from)) fail(`缺少 ${project}/（Unity ${variant} 模板）`);
-    const dest = path.join(outDir, 'unity-templates', variant);
-    await copyTree(from, dest, {
-      filter: unityFilter,
-      concurrency: 24,
-      onProgress: makeProgressPrinter(`unity/${variant}`, 2000),
-    });
-  }
-  // 共享 Puerts：两个工程内容一致，只从源工程取一份
-  const source = path.join(root, 'unity6-bridge', 'Packages');
-  for (const pkg of ['core', 'v8']) {
-    const from = path.join(source, pkg);
-    if (!existsSync(from)) {
-      fail(`缺少 unity6-bridge/Packages/${pkg}/，请先执行 npm run install:puerts`);
-    }
-    await copyTree(from, path.join(outDir, 'puerts-shared', pkg), {
-      concurrency: 24,
-      onProgress: makeProgressPrinter(`puerts/${pkg}`, 500),
-    });
-  }
-}
 
 async function copyNativeRunner() {
   const src = nativeRunnerArg ? path.resolve(nativeRunnerArg) : defaultNativeRunner;
@@ -178,10 +143,6 @@ async function writeManifest(nativeRunnerRel = '') {
     nodeVersion: process.version,
     platform: process.platform,
     arch: process.arch,
-    unityTemplates: Object.fromEntries(
-      UNITY_TEMPLATES.map(({ variant }) => [variant, `unity-templates/${variant}`]),
-    ),
-    puertsShared: 'puerts-shared',
     projectTemplate: 'tools/project-template',
     nativeRunner: nativeRunnerRel || undefined,
     entrypoints: {
@@ -189,11 +150,9 @@ async function writeManifest(nativeRunnerRel = '') {
       assetEditor: 'tools/asset-editor/server.mjs',
       buildWeb: 'tools/build-web.mjs',
       buildWeixin: 'tools/build-weixin.mjs',
-      buildUnity: 'tools/build-unity.mjs',
       buildNative: 'tools/build-native.mjs',
       exportIos: 'tools/export-ios-project.mjs',
       exportAndroid: 'tools/export-android-project.mjs',
-      exportUnity: 'tools/export-unity-project.mjs',
       exportWorkspace: 'tools/export-workspace.mjs',
       dev: 'tools/dev.mjs',
     },
@@ -214,12 +173,6 @@ async function verify(manifest) {
     'tsconfig.base.json',
     'README.md',
   ];
-  if (!skipUnity) {
-    required.push('puerts-shared/core/package.json', 'puerts-shared/v8/package.json');
-    for (const { variant } of UNITY_TEMPLATES) {
-      required.push(`unity-templates/${variant}/ProjectSettings/ProjectVersion.txt`);
-    }
-  }
   if (!skipNodeModules) required.push('node_modules/esbuild/package.json');
 
   const missing = required.filter((item) => !existsSync(path.join(outDir, item)));
@@ -243,7 +196,6 @@ async function main() {
 
   await copyFrameworkCore();
   if (!skipNodeModules) await copyNodeModules();
-  if (!skipUnity) await copyUnityTemplates();
   const nativeRunnerRel = await copyNativeRunner();
   await copyIosTemplate();
   await copyAndroidTemplate();

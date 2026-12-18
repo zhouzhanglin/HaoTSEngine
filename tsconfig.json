@@ -4,13 +4,24 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "@haots/core": ["packages/core/src/index.ts"],
-      "@haots/backend-three": ["packages/backend-three/src/index.ts"],
-      "@haots/backend-three/*": ["packages/backend-three/src/*"],
-      "@haots/backend-unity": ["packages/backend-unity/src/index.ts"],
-      "@haots/backend-weixin": ["packages/backend-weixin/src/index.ts"],
-      "@haots/backend-weixin/*": ["packages/backend-weixin/src/*"],
-      "@haots/physics-rapier": ["packages/physics-rapier/src/index.ts"]
+      "@haots/core": [
+        "packages/core/src/index.ts"
+      ],
+      "@haots/backend-three": [
+        "packages/backend-three/src/index.ts"
+      ],
+      "@haots/backend-three/*": [
+        "packages/backend-three/src/*"
+      ],
+      "@haots/backend-weixin": [
+        "packages/backend-weixin/src/index.ts"
+      ],
+      "@haots/backend-weixin/*": [
+        "packages/backend-weixin/src/*"
+      ],
+      "@haots/physics-rapier": [
+        "packages/physics-rapier/src/index.ts"
+      ]
     }
   },
   "include": [
@@ -19,5 +30,8 @@
     "games/*/src/**/*.ts",
     "games/*/tests/**/*.ts"
   ],
-  "exclude": ["**/node_modules/**", "**/dist/**", "unity*-bridge/**"]
+  "exclude": [
+    "**/node_modules/**",
+    "**/dist/**"
+  ]
 }

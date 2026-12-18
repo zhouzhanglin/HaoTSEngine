@@ -15,7 +15,6 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { reportStaleBundles } from './bundle-freshness.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isWindows = process.platform === 'win32';
@@ -117,9 +116,7 @@ if (argv.includes('--list')) {
   process.exit(0);
 }
 
-// 启动前提醒：Web 有 HMR，改了 TS 立刻可见；Unity 跑的是打好的 .bytes，
-// 不同步就会"Web 是新效果、Unity 还是旧的"。
-await reportStaleBundles();
+
 
 if (argv.includes('--all')) {
   const children = games.map((game) => spawnDev(game));

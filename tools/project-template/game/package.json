@@ -9,7 +9,6 @@
   "dependencies": {
     "@haots/core": "*",
     "@haots/backend-three": "*",
-    "@haots/backend-unity": "*",
     "@haots/backend-weixin": "*"
   },
   "devDependencies": {

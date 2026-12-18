@@ -136,18 +136,11 @@ export function SettingsPage({
               <Info label="内置 Node" value={framework.nodeVersion} />
               <div className="space-y-1.5 pt-1">
                 <Check ok={framework.nodeModules} label="构建依赖 esbuild / vite" />
-                <Check ok={framework.puerts.core && framework.puerts.v8} label={`共享 Puerts（${framework.puerts.sizeMb} MB）`} />
                 <Check
                   ok={Boolean(framework.nativeRunner?.exists)}
                   label={`Native 运行器 (hao_runner)`}
                 />
-                {framework.templates.map((template) => (
-                  <Check
-                    key={template.variant}
-                    ok={template.exists}
-                    label={`${template.variant} 模板${template.version ? ` · ${template.version}` : ''}`}
-                  />
-                ))}
+
               </div>
               <div className="flex gap-2 pt-1">
                 <Button variant="ghost" icon={<FolderSearch size={13} />} onClick={() => void api.framework.reveal()}>
@@ -293,7 +286,7 @@ export function SettingsPage({
           <SectionTitle title="日志与诊断" subtitle="所有子进程输出都会汇总到窗口底部的「任务日志」" />
           <div className="grid gap-2 text-[12px] text-[#9AA7B4] sm:grid-cols-2">
             <Bullet icon={<Terminal size={13} />} text="任务日志支持取消、清空与实时滚动；鼠标悬停时暂停自动滚动。" />
-            <Bullet icon={<HardDrive size={13} />} text="导出的 Web 产物可直接静态托管；Unity 工程可被 Unity 直接打开。" />
+            <Bullet icon={<HardDrive size={13} />} text="导出的 Web 产物可直接静态托管。" />
             <Bullet icon={<ShieldCheck size={13} />} text="资源编辑器只监听 127.0.0.1，保存前自动备份 manifest.json。" />
             <Bullet icon={<RefreshCw size={13} />} text="「仅更新资源」会跳过摘要未变化的工程，避免无谓重建。" />
           </div>

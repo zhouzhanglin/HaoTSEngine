@@ -7,7 +7,6 @@
 游戏代码 (games/<名字>/src/game.ts)        ← 只依赖 @haots/core，三端共用
         │
         ├── src/web/main.ts      →  @haots/backend-three   （浏览器）
-        ├── src/unity/main.ts    →  @haots/backend-unity   （Unity / Puerts）
         └── src/weixin/main.ts   →  @haots/backend-weixin  （微信小游戏）
 ```
 
@@ -169,7 +168,6 @@ void bootGame(engine, {
 
 ## 资源策略
 
-1. 默认全部走 `assets` 分包：`res://` 路径与 Web / Unity 完全一致，游戏代码不用改；
 2. **超限就切换 CDN**（下一节）—— 构建会直接报错并提示；
 3. **部分目录走 CDN**：在 `npm run edit:assets` 里把目录勾成「远程」，产物进 `weixin/remote/`
    （文件名带内容 hash，不进分包），本地资源仍在 `assets` 分包；基址写 `config.json` 的 `remoteBase`；
@@ -246,7 +244,6 @@ const body = engine.physics.createBody(entity, { type: 'box', halfExtents: { x: 
 | 启动 | 独立 GL loading 屏 | 底图 + 进度条（无文字，不依赖字体），进度取资产分包的真实下载量 |
 | 声明式 UI | **不支持** | `engine.ui` 用空渲染器，调用只打印一次提示；UI 一律用 `engine.ugui` |
 | 字体 | 系统字体 | 不加载项目 OTF；**粗体**默认 `auto`：微信 iOS 的原生 canvas 常忽略 `font-weight`（加粗和常规一样），探测不到差异时 UGUI 会自动合成粗体（同一段再画一次、右移 6% 字号）。要钉死用 `config.json` 的 `fontWeight` |
-| 输入 | 触摸 / 软键盘 | `input.pointer`、`input.viewport` 仍是**设计稿像素**（1080×1920 + Expand），与 Web / Unity 同口径 |
 | 浏览器全局 | 平台补齐 `Image` / `Blob` / `URL.createObjectURL` | Hao2D 的 three 运行库靠 `typeof Image` 判断能否解码图集页，缺了会退化成「只有灰剪影、没有贴图」。见 `backend-weixin/src/web-globals.ts` |
 | Hao2D 图集页 | 传**真字节** + 登记资产 URL | 运行库只收 PNG 字节、内部走 `Blob` + `createObjectURL`。宿主自带这两个全局时（开发者工具）走原生 blob；没有时（真机）垫片直接返回代码包路径。启动后打印一次 `[HaoTSGame] 图集页加载方式：…` |
 | 资产分包时序 | `installWeixinPlatform()` 就开始下载 | 所有包内 IO（文本/二进制/图片）都先 `await ensureAssetSubpackage()`，所以游戏在 `boot()` 之前建 Hao2D 视图也不会读空 |
@@ -259,7 +256,6 @@ const body = engine.physics.createBody(entity, { type: 'box', halfExtents: { x: 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
 | 渲染 / three | ✅ | WebGL2；分辨率三档；文本按帧缓冲 1:1 光栅 |
-| UGUI（图集/九宫格/富文本/输入框/合批） | ✅ | 与 Web / Unity 同一份实现 |
 | 声明式 UI（`engine.ui`） | ⚠️ 不支持 | `NullUIRenderer`，调用只打印一次提示 |
 | 触摸 / 软键盘 | ✅ | 多点触摸；软键盘支持多行与 `characterLimit`；坐标为设计稿像素 |
 | 音频 | ✅ | `InnerAudioContext`；来电中断（`onAudioInterruptionBegin`）未处理 |
@@ -278,7 +274,6 @@ const body = engine.physics.createBody(entity, { type: 'box', halfExtents: { x: 
 已知限制（除 WebGL2 外）：
 
 - `engine.ui` 在小游戏里不渲染，UI 一律用 `engine.ugui`；
-- 字体是系统字体，加粗在 iOS 上靠合成，字形与 Unity 端不完全一致；
 - 首次用物理 / Hao2D / 模型各有一次分包下载（2MB / 0.13MB），弱网会有一次停顿；
 - CDN 模式要在小游戏后台配 `downloadFile` / `request` 合法域名；
 - 软键盘只有「整串值」，不做选区与光标拖拽，删除靠长度差补 `Backspace`；

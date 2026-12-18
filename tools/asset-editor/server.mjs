@@ -16,7 +16,7 @@
  *   - 唯一可写文件是 <assets>/manifest.json（原子替换），写前备份
  *   - 预览路径 resolve 后必须仍在 assets/ 内，且不允许读 manifest.json
  *   - 请求体限 2MB，只接受 application/json
- *   - 保存前校验契约字段（path/source/unity），未知字段（含 notes）原样保留
+ *   - 保存前校验契约字段（path/source），未知字段（含 notes）原样保留
  */
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
@@ -286,9 +286,7 @@ function validateManifest(data) {
     ) {
       throw new HttpError(400, `${label}.source 含非法路径：${asset.source}`);
     }
-    if (asset.unity !== undefined && asset.unity !== null && typeof asset.unity !== 'string') {
-      throw new HttpError(400, `${label}.unity 必须是字符串`);
-    }
+
     if (asset.atlasExclude !== undefined && typeof asset.atlasExclude !== 'boolean') {
       throw new HttpError(400, `${label}.atlasExclude 必须是布尔值`);
     }

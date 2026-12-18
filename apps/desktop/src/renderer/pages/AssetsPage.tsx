@@ -74,7 +74,7 @@ export function AssetsPage({ projectId }: { projectId: string }): JSX.Element {
 
       <div className="flex items-center gap-3 border-t border-white/[0.05] px-6 py-2.5 text-[11px] text-[#5C6B7A]">
         <Wand2 size={12} className="text-accent-cyan" />
-        九宫格与图集会由「导出」时的资源管线自动应用到 Web / 微信 / Unity，游戏代码不需要额外参数。
+        九宫格与图集会由「导出」时的资源管线自动应用到 Web / 微信，游戏代码不需要额外参数。
         <span className="ml-auto flex items-center gap-1">
           <Info size={11} /> 编辑器只监听 127.0.0.1
         </span>

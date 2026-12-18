@@ -2,8 +2,8 @@
  * 从 assets/manifest.json 的 notes.nineSlice 生成运行时切片表。
  *
  * 编辑器只负责「记」，这里负责「导出」——产物 assets/slices.json 由 npm run assets
- * 同步到各游戏的 public/assets/ 与两个 Unity 工程的 Resources/haots/，
- * Web（border-image）和 Unity（-unity-slice-*）各自在 setImage 时按 res:// 路径查表。
+ * 同步到各游戏的 public/assets/。
+ * Web 按 res:// 路径查表。
  *
  * 单位是统一的 px：编辑器允许填 %，导出阶段读原图宽高换算成 px，
  * 这样两端运行时都不需要知道图片尺寸，也不用处理百分比语义差异。
@@ -48,7 +48,6 @@ export async function imageSize(file) {
   return null;
 }
 
-// Unity 的 -unity-slice-* 是 StyleInt，只接受整数像素；这里统一取整，保证两端渲染一致
 const roundSlice = (value) => Math.round(value);
 
 /**

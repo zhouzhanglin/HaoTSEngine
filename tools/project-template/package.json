@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "__NAME__ —— HaoTS 项目（一份 TS 代码，跑 Web / Unity / 微信小游戏）",
+  "description": "__NAME__ —— HaoTS 跨平台项目",
   "workspaces": [
     "packages/*",
     "games/*"
@@ -14,7 +14,6 @@
     "dev": "node tools/dev.mjs",
     "build:web": "node tools/build-web.mjs",
     "build:weixin": "node tools/build-weixin.mjs",
-    "build:unity": "node tools/build-unity.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run test --workspaces --if-present"
   },

@@ -1,14 +1,11 @@
 import { FolderOpen, FolderSearch, Plus, RefreshCw, Search, Settings2, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { FrameworkInfo, ProjectSummary, UnityVariant } from '../../shared/types';
+import type { FrameworkInfo, ProjectSummary } from '../../shared/types';
 import { ProjectCard } from '../components/ProjectCard';
-import { Badge, Button, EmptyState, Field, Input, Modal, Segmented, Spinner } from '../components/ui';
+import { Badge, Button, EmptyState, Field, Input, Modal, Spinner } from '../components/ui';
 import { api, errorMessage } from '../lib/ipc';
 
-const VARIANT_OPTIONS: Array<{ value: UnityVariant; label: string }> = [
-  { value: 'unity6', label: 'Unity 6' },
-  { value: 'unity2022', label: 'Unity 2022' },
-];
+
 
 export function ProjectsPage({
   onOpen,
@@ -25,7 +22,6 @@ export function ProjectsPage({
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [rootDir, setRootDir] = useState('');
-  const [variant, setVariant] = useState<UnityVariant>('unity6');
   const [creating, setCreating] = useState(false);
   const [opening, setOpening] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<ProjectSummary | null>(null);
@@ -72,7 +68,6 @@ export function ProjectsPage({
       const record = await api.projects.create({
         name: name.trim(),
         rootDir: rootDir.trim() || undefined,
-        unityVariant: variant,
       });
       setCreateOpen(false);
       setName('');
@@ -166,7 +161,7 @@ export function ProjectsPage({
             title={projects.length === 0 ? '还没有项目' : '没有匹配的项目'}
             description={
               projects.length === 0
-                ? '创建第一个项目：它会自带独立的资源清单与三端入口，随后可编辑资源、导出 Web / 微信 / Unity 工程。'
+                ? '创建第一个项目：它会自带独立的资源清单与平台入口，随后可编辑资源、导出 Web / 微信 工程。'
                 : '换个关键词试试，或清空搜索框。'
             }
             action={
@@ -193,14 +188,7 @@ export function ProjectsPage({
 
       <div className="flex items-center gap-3 border-t border-white/[0.05] px-8 py-3 text-[11px] text-[#5C6B7A]">
         <Badge tone="text-accent-cyan border-accent-cyan/25 bg-accent-cyan/10">框架 {framework?.version ?? '—'}</Badge>
-        <span>
-          Puerts {framework?.puerts.core && framework?.puerts.v8 ? `就绪 ${framework.puerts.sizeMb} MB` : '缺失'}
-        </span>
-        <span>
-          Unity 模板{' '}
-          {framework?.templates.filter((item) => item.exists).map((item) => item.version ?? item.variant).join(' / ') ||
-            '缺失'}
-        </span>
+
         <span className="ml-auto">{projects.length} 个项目</span>
       </div>
 
@@ -239,9 +227,7 @@ export function ProjectsPage({
             </Button>
           </div>
         </Field>
-        <Field label="默认 Unity 版本" hint="导出时仍可切换；两个版本共用同一份 Puerts">
-          <Segmented value={variant} options={VARIANT_OPTIONS} onChange={setVariant} />
-        </Field>
+
       </Modal>
 
       <Modal

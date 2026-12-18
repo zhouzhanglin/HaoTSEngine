@@ -1,6 +1,6 @@
 import { Boxes, Clock3, FolderOpen, Trash2, Layers } from 'lucide-react';
 import type { ProjectSummary } from '../../shared/types';
-import { relativeTime, shortenPath, VARIANT_LABEL } from '../lib/format';
+import { relativeTime, shortenPath } from '../lib/format';
 import { Badge } from './ui';
 
 export function ProjectCard({
@@ -35,11 +35,7 @@ export function ProjectCard({
           <Badge>
             <FolderOpen size={10} /> {project.exportCount} 个导出
           </Badge>
-          {project.unityVariants.map((variant) => (
-            <Badge key={variant} tone="text-accent-violet border-accent-violet/25 bg-accent-violet/10">
-              {VARIANT_LABEL[variant] ?? variant}
-            </Badge>
-          ))}
+
         </div>
 
         <div className="mt-4 flex items-center gap-1.5 text-[11px] text-[#5C6B7A]">

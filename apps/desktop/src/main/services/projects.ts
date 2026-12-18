@@ -7,7 +7,6 @@ import type {
   ExportRecord,
   ProjectRecord,
   ProjectSummary,
-  UnityVariant,
 } from '../../shared/types';
 import { assertWithin, toRelPath, userDataPath } from '../paths';
 import { loadSettings } from '../settings';
@@ -17,7 +16,7 @@ import { getFrameworkInfo, requireFrameworkRoot } from './framework';
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 /** 项目模板版本：README/AGENTS 带同名标记，客户端升级时覆盖旧模板 */
-const TEMPLATE_VERSION = 7;
+const TEMPLATE_VERSION = 8;
 
 /**
  * 项目注册表：记录「项目 ID → 绝对路径」。
@@ -259,13 +258,6 @@ export async function listProjects(): Promise<ProjectSummary[]> {
 
     const stats = await assetStats(project);
     const exports = record.exports ?? [];
-    const variants = [
-      ...new Set(
-        exports
-          .filter((item) => item.type === 'unity' && item.unityVariant)
-          .map((item) => item.unityVariant as UnityVariant),
-      ),
-    ];
     out.push({
       id,
       name: record.name,
@@ -278,7 +270,6 @@ export async function listProjects(): Promise<ProjectSummary[]> {
       exportCount: exports.length,
       lastExportAt: exports.map((item) => item.createdAt).sort().pop(),
       digest: record.assets?.digest ?? '',
-      unityVariants: variants,
     });
     valid.push({ id, dir, name: record.name, lastOpenedAt: new Date().toISOString() });
   }

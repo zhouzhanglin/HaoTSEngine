@@ -17,7 +17,8 @@
  */
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { UNITY_PROJECTS, root } from './unity-projects.mjs';
+import { fileURLToPath } from 'node:url';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
@@ -29,22 +30,6 @@ const FRAMEWORK_ASSET_DIRS = new Set(['fonts']);
 // hao2d 是 Hao2DEditor 导出的骨骼动画源数据（games 专属内容），连同 Unity 里
 // 已转换的 Resources/haots/hao2d 一起由 cleanUnity 的保留名单机制清掉
 const GAME_ASSET_DIRS = ['audio', 'models', 'textures', 'env', 'atlas', 'hao2d'];
-/** Unity 里框架自带的资源（Resources/haots 下只留它） */
-// slices.bytes 是 npm run assets 生成的框架级切片表（Unity 侧用 .bytes 保证是 TextAsset），
-// 清游戏资源时不要删；slices.json 是早期版本残留，一并保留不主动删
-const FRAMEWORK_RESOURCES = new Set([
-  'fonts',
-  'fonts.meta',
-  'slices.bytes',
-  'slices.bytes.meta',
-  'slices.json',
-  'slices.json.meta',
-  'atlas',
-  'atlas.meta',
-  'atlas.bytes',
-  'atlas.bytes.meta',
-]);
-
 const removed = [];
 const skipped = [];
 
@@ -90,16 +75,6 @@ async function remove(target) {
   console.log(`  已删除 ${relative}（${info.files} 个文件，${human(info.bytes)}）`);
   removed.push(relative);
   return true;
-}
-
-/** 扫一个目录，删掉除 keep 之外的所有条目 */
-async function cleanDir(dir, keep) {
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => null);
-  if (!entries) return;
-  for (const entry of entries) {
-    if (keep.has(entry.name)) continue;
-    await remove(path.join(dir, entry.name));
-  }
 }
 
 /** 1. games/：只留 README.md */
@@ -162,31 +137,9 @@ async function cleanAssets(assetsDir) {
   console.log(`  assets/manifest.json 已移除 ${dropped} 条游戏资产登记（保留 ${kept.length} 条字体）`);
 }
 
-/** 3. Unity 工程：Resources 里的游戏资源 + 场景 */
-async function cleanUnity() {
-  if (UNITY_PROJECTS.length === 0) {
-    skipped.push('Unity 工程（一个都没找到）');
-    return;
-  }
-
-  for (const project of UNITY_PROJECTS) {
-    const assetsRoot = path.join(root, project, 'Assets', 'HaoTS');
-    const resources = path.join(assetsRoot, 'Resources', 'haots');
-    if (await measure(resources)) {
-      await cleanDir(resources, FRAMEWORK_RESOURCES);
-    } else {
-      skipped.push(`${project}/Assets/HaoTS/Resources/haots（不存在）`);
-    }
-
-    // 场景是「按游戏重建」的：包名写死在 HaoTSDriver 上，留着也跑不起来
-    await remove(path.join(assetsRoot, 'Scenes'));
-    await remove(path.join(assetsRoot, 'Scenes.meta'));
-  }
-}
-
 /** 4. 构建缓存 */
 async function cleanCache() {
-  for (const dir of ['unity-bundles', 'physics']) {
+  for (const dir of ['physics']) {
     if (!(await remove(path.join(root, '.cache', dir)))) {
       skipped.push(`.cache/${dir}/（不存在）`);
     }
@@ -245,7 +198,6 @@ async function warnStaleScripts(gameNames) {
     gameNames.some(
       (name) =>
         command.includes(`example-${name}`) ||
-        command.includes(`build-unity.mjs ${name}`) ||
         command.includes(`--example ${name}`) ||
         command.includes(`dev.mjs ${name}`),
     ),
@@ -261,7 +213,6 @@ async function main() {
 
   const gameNames = await cleanGames(path.join(root, 'games'));
   await cleanAssets(path.join(root, 'assets'));
-  await cleanUnity();
   await cleanCache();
   await cleanLockfile();
 

@@ -1,7 +1,6 @@
 /** 主进程 / preload / 渲染进程共用的数据契约。 */
 
-export type ExportType = 'web' | 'weixin' | 'unity' | 'native' | 'ios' | 'android';
-export type UnityVariant = 'unity2022' | 'unity6';
+export type ExportType = 'web' | 'weixin' | 'native' | 'ios' | 'android';
 export type DigestMode = 'fast' | 'sha1';
 export type LogStream = 'stdout' | 'stderr' | 'system';
 
@@ -12,7 +11,6 @@ export interface ExportRecord {
   name: string;
   /** 相对项目根的路径，例：exports/web/web-v1 */
   relPath: string;
-  unityVariant?: UnityVariant;
   createdAt: string;
   lastAssetSyncAt?: string;
   assetDigest?: string;
@@ -55,7 +53,6 @@ export interface ProjectSummary {
   exportCount: number;
   lastExportAt?: string;
   digest: string;
-  unityVariants: UnityVariant[];
 }
 
 export interface FrameworkInfo {
@@ -65,8 +62,6 @@ export interface FrameworkInfo {
   arch: string;
   nodeVersion: string;
   root: string;
-  templates: Array<{ variant: UnityVariant; exists: boolean; version?: string }>;
-  puerts: { core: boolean; v8: boolean; sizeMb: number };
   nodeModules: boolean;
   projectTemplate: boolean;
   nativeRunner: { exists: boolean; path?: string };
@@ -118,19 +113,16 @@ export interface CreateProjectReq {
   name: string;
   slug?: string;
   rootDir?: string;
-  unityVariant?: UnityVariant;
 }
 
 export interface CreateExportReq {
   type: ExportType;
   name: string;
-  unityVariant?: UnityVariant;
   /** 导出根目录；默认 <project>/exports */
   outRoot?: string;
   base?: string;
   cdn?: string;
   appid?: string;
-  /** Unity 导出时是否写入 JS 包 */
   withBundle?: boolean;
   /** iOS 导出配置 */
   bundleId?: string;
@@ -218,7 +210,7 @@ export interface HaotsApi {
   assets: {
     openEditor(projectId: string): Promise<AssetEditorInfo>;
     closeEditor(): Promise<void>;
-    runPipeline(projectId: string, unityProjectIds?: string[]): Promise<TaskResult>;
+    runPipeline(projectId: string, projectIds?: string[]): Promise<TaskResult>;
     digest(projectId: string): Promise<string>;
   };
   exports: {

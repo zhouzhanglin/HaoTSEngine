@@ -7,7 +7,7 @@
  */
 const framework = process.env.HAOTS_FRAMEWORK || '';
 
-const PACKAGES = ['core', 'backend-three', 'backend-unity', 'backend-weixin', 'physics-rapier'];
+const PACKAGES = ['core', 'backend-three', 'backend-weixin', 'physics-rapier'];
 
 const alias = framework
   ? PACKAGES.map((name) => ({

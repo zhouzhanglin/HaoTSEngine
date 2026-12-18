@@ -6,18 +6,12 @@
  *      · manifest 里设为「远程（CDN）」的目录（`remote.dirs`）不走这一步，
  *        而是输出到同级的 `games/<name>/public/remote/`（文件名带内容 hash），
  *        并汇总成 `public/assets/remote.json` 供运行时解析与按 tag 预加载
- *   3. 复制到 Unity Resources（原生可读格式，如 wav/png）
- *      · Unity 端暂不支持远程资源：远程目录的资产仍按本地导出，行为不变
- *   4. 模型类资产在 Unity 侧必须是 Prefab，做存在性校验（Unity 侧需人工导入）
- *
- * 任何缺失都会以非零退出码结束，防止"两端资产悄悄漂移"。
  */
 import { access, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { UNITY_PROJECTS } from '../unity-projects.mjs';
 import { buildSlices } from './slices.mjs';
 import { buildAtlases } from './atlas.mjs';
 import { optimizePngLossless } from './png.mjs';
@@ -34,20 +28,18 @@ import {
   remoteBaseUrl,
   remoteTagsOf,
 } from './remote.mjs';
-import { reportStaleBundles } from '../bundle-freshness.mjs';
 import { parseArgs } from '../lib/args.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 /**
  * 参数化：客户端里的项目资源不在仓库 `assets/`，目标也不是仓库里的
- * `games/*` 与 `unity*-bridge`，所以把「源」与「目标」都做成显式参数。
+ * 游戏目录，所以把「源」与「目标」都做成显式参数。
  *
  *   --assets <dir>        源资源根（含 manifest.json），默认 <repo>/assets
  *   --web-public <dir>    可重复。public 目录：写 <dir>/assets 与 <dir>/remote
- *   --unity-res <dir>     可重复。Unity Resources 目录：写 <dir>/haots
  *
- * 不传 `--web-public` / `--unity-res` 时保持历史行为（自动扫描 games/* 与现有 Unity 工程），
+ * 不传 `--web-public` 时自动扫描 games/*。
  * 因此 `npm run assets` 与框架包内工作流完全不变。
  */
 const cli = parseArgs(process.argv.slice(2));
@@ -59,9 +51,8 @@ if (!existsSync(manifestPath)) {
 }
 
 const explicitWebPublics = cli.all('web-public').map((dir) => path.resolve(root, dir));
-const explicitUnityResources = cli.all('unity-res').map((dir) => path.resolve(root, dir));
 const compressPng = cli.has('compress-png');
-const useDefaults = explicitWebPublics.length === 0 && explicitUnityResources.length === 0;
+const useDefaults = explicitWebPublics.length === 0;
 
 // Web 侧目标：自动发现 `games/` 下带 package.json 的游戏（不写死任何项目名），
 // 把同一份源资产同步到各自的静态目录
@@ -78,25 +69,11 @@ const webPublicDirs = useDefaults
 const webDirs = webPublicDirs.map((dir) => path.join(dir, 'assets'));
 const remoteRoots = webPublicDirs.map((dir) => path.join(dir, 'remote'));
 
-// Unity 侧目标：每个 Unity 工程各有一份 Resources（内容完全一致）
-const unityResourcesDirs = useDefaults
-  ? UNITY_PROJECTS.map((project) => path.join(root, project, 'Assets/HaoTS/Resources'))
-  : explicitUnityResources;
-
 /** 日志里的路径：仓库内用相对路径，项目目录用绝对路径 */
 const displayPath = (target) => {
   const rel = path.relative(root, target);
   return rel && !rel.startsWith('..') ? rel : target;
 };
-
-/** Unity 能直接作为 Resources 使用的原始格式 */
-const UNITY_RAW_FORMATS = new Set([
-  '.wav', '.mp3', '.ogg',
-  '.png', '.jpg', '.jpeg',
-  '.hdr', '.exr', // 环境贴图（IBL）：Unity 侧按 Texture2D 导入，运行时转 Cubemap
-  '.ttf', '.otf', // 字体：UI Toolkit 的 unityFont 用
-  '.txt', '.json',
-]);
 
 async function exists(file) {
   try {
@@ -143,14 +120,6 @@ async function main() {
 
   // 资源可能被删除/改名：Web 目标整目录重建，避免旧文件被继续复制进导出产物
   for (const webDir of webDirs) await rm(webDir, { recursive: true, force: true });
-  // Unity 资源目录只在客户端显式要求时清空（bundle 由随后的 build-unity 重建；
-  // `npm run assets` 不传这个参数，避免把已有 bundle 删掉）
-  if (process.argv.includes('--clean-unity-res')) {
-    for (const resources of unityResourcesDirs) {
-      await rm(path.join(resources, 'haots'), { recursive: true, force: true });
-    }
-  }
-
   const errors = [];
   const warnings = [];
   let copied = 0;
@@ -173,7 +142,6 @@ async function main() {
   const writtenRemote = new Set();
   let remoteBytes = 0;
 
-  // 图集：先打包，拿到「哪些图片已进图集」，这些图不再单独复制到 Web / Unity
   const atlasResult = await buildAtlases(manifest, assetsRoot);
   warnings.push(...atlasResult.warnings);
 
@@ -189,18 +157,13 @@ async function main() {
     await writeFile(path.join(atlasRoot, `${name}.png`), png);
   }
 
-  // 清掉「上一轮还单独导出、这一轮已进图集」的单图，否则 Web / Unity 会残留旧文件，
   // 运行时按 res:// 路径还能读到单图，图集就白打了
   for (const asset of assets) {
     if (!atlasResult.packedSources.has(asset.source)) continue;
     for (const webDir of webDirs) {
       await rm(path.join(webDir, asset.source), { force: true });
     }
-    for (const resources of unityResourcesDirs) {
-      const target = path.join(resources, 'haots', asset.source);
-      await rm(target, { force: true });
-      await rm(`${target}.meta`, { force: true });
-    }
+
   }
 
   // 图集若所在目录勾选了「不卸载」，打包生成的图集页也自动标记为不卸载
@@ -216,7 +179,6 @@ async function main() {
   await writeFile(path.join(assetsRoot, 'atlas.json'), atlasJson, 'utf8');
 
   // 图集页的远程归属由「组目录」决定：组目录命中 remote.dirs → 该组所有页 PNG 走远程。
-  // （本地 atlas/ 目录只保留非远程页；assets/atlas 与 Unity 侧仍保留全部页，供 Unity 本地使用）
   const remoteAtlasPages = [];
   const remoteAtlasNames = new Set();
   for (const atlas of atlasResult.config.atlases) {
@@ -272,18 +234,7 @@ async function main() {
     await writeFile(path.join(webDir, 'atlas.json'), atlasJsonMin, 'utf8');
   }
 
-  for (const resources of unityResourcesDirs) {
-    const dir = path.join(resources, 'haots');
-    await mkdir(dir, { recursive: true });
-    const target = path.join(dir, 'atlas');
-    await rm(target, { recursive: true, force: true });
-    if (exportAtlasImages.size > 0) await mkdir(target, { recursive: true });
-    for (const [name, png] of exportAtlasImages) {
-      await writeFile(path.join(target, `${name}.png`), png);
-    }
-    // Unity 侧统一用 .bytes，保证被导入为 TextAsset
-    await writeFile(path.join(dir, 'atlas.bytes'), atlasJsonMin, 'utf8');
-  }
+
 
   console.log(
     `[asset-pipeline] 图集：${atlasResult.config.atlases.length} 页 / ${atlasResult.packedSources.size} 个碎图` +
@@ -349,30 +300,7 @@ async function main() {
       copied++;
     }
 
-    // Unity：原始格式可直接放 Resources；模型需 Prefab
-    if (UNITY_RAW_FORMATS.has(ext)) {
-      // Unity: .json 在个别工程会被导入成 DefaultAsset 导致 Resources.Load<TextAsset> 返回 null，
-      // 因此统一改为 .bytes 后缀（ToResourcePath 去扩展名后路径完全一致，且 100% 导入为 TextAsset）
-      const unityRel = ext === '.json' ? `${asset.source.slice(0, -5)}.bytes` : asset.source;
-      for (const unityResourcesDir of unityResourcesDirs) {
-        const target = path.join(unityResourcesDir, 'haots', unityRel);
-        await mkdir(path.dirname(target), { recursive: true });
-        if (processedBytes) await writeFile(target, processedBytes);
-        else await copyFile(sourcePath, target);
-        if (ext === '.json') {
-          const staleJson = path.join(unityResourcesDir, 'haots', asset.source);
-          await rm(staleJson, { force: true });
-          await rm(`${staleJson}.meta`, { force: true });
-        }
-      }
-    } else if (asset.unity) {
-      const prefab = path.join(unityResourcesDirs[0], `${asset.unity}.prefab`);
-      if (!(await exists(prefab))) {
-        warnings.push(
-          `Unity 侧缺少 Prefab: Assets/HaoTS/Resources/${asset.unity}.prefab（请在 Unity 中导入 ${asset.source} 并保存为同名 Prefab）`,
-        );
-      }
-    }
+
   }
 
   // Hao2D：目录级远程同样生效（Hao2D 资源不在 manifest.assets 里，按文件路径判定）
@@ -409,38 +337,9 @@ async function main() {
       await rm(path.join(webDir, REMOTE_MANIFEST_FILE), { force: true });
     }
   }
-  // Unity 侧同步一份 persistent.json.bytes（位于 Resources/haots/ 下），供 Unity 端运行时读取
-  for (const resources of unityResourcesDirs) {
-    const persistentFile = path.join(resources, 'haots', 'persistent.json.bytes');
-    if (persistentList.length > 0) {
-      await mkdir(path.dirname(persistentFile), { recursive: true });
-      await writeFile(
-        persistentFile,
-        JSON.stringify({ version: 1, persistent: persistentList }),
-        'utf8',
-      );
-    } else {
-      await rm(persistentFile, { force: true });
-    }
-  }
-
   if (hasRemote) {
-    console.log(
-      `[asset-pipeline] 远程资源：${remoteEntries.length} 个（${(remoteBytes / 1024 / 1024).toFixed(2)} MB）` +
-        ` → ${remoteRoots.map(displayPath).join('、') || '（无 Web 游戏目录）'}` +
-        `（清单 assets/${REMOTE_MANIFEST_FILE}，基址：${remoteBase || '同源相对路径'}）`,
-    );
-    if (!remoteBase) {
-      warnings.push(
-        'remote.baseUrl 为空：远程资源按同源相对路径加载；上线前请填 manifest 的 remote.baseUrl 或微信 config.json 的 remoteBase',
-      );
-    }
-  } else if (remote.dirs.length > 0) {
-    warnings.push('已配置 remote.dirs，但没有任何资产命中（检查目录名是否写错）');
+    console.log(`[asset-pipeline] 远程资源：${remoteEntries.length} 个，${(remoteBytes / 1024 / 1024).toFixed(2)} MB`);
   }
-
-  // 九宫格：把 notes.nineSlice 导出成运行时切片表。编辑器里改了数值后重跑本命令即生效，
-  // 两端都按 res:// 路径查同一份表，游戏代码不需要传任何额外参数。
   const sliceTable = await buildSlices(manifest, assetsRoot);
   const sliceObj = {
     version: sliceTable.version,
@@ -454,20 +353,11 @@ async function main() {
     await mkdir(webDir, { recursive: true });
     await writeFile(path.join(webDir, 'slices.json'), slicesJsonMin, 'utf8');
   }
-  for (const resources of unityResourcesDirs) {
-    const dir = path.join(resources, 'haots');
-    await mkdir(dir, { recursive: true });
-    // Unity 侧写 .bytes 而不是 .json：.bytes 一定被导入为 TextAsset，
-    // 个别工程/导入设置下 .json 可能被当成 DefaultAsset，Resources.Load 就返回 null
-    await writeFile(path.join(dir, 'slices.bytes'), slicesJsonMin, 'utf8');
-    // 清掉早期版本留下的同名 .json 与它的 .meta，避免 Resources 里两个同名资源互相干扰
-    await rm(path.join(dir, 'slices.json'), { force: true });
-    await rm(path.join(dir, 'slices.json.meta'), { force: true });
-  }
+
   warnings.push(...sliceTable.warnings);
   console.log(
     `[asset-pipeline] 九宫格切片表：${sliceTable.slices.length} 条 → ${displayPath(path.join(assetsRoot, 'slices.json'))}` +
-      `（已同步到 ${webDirs.length} 个 Web 目标 / ${unityResourcesDirs.length} 个 Unity 工程）`,
+      `（已同步到 ${webDirs.length} 个 Web 目标）`,
   );
 
   console.log(
@@ -476,7 +366,7 @@ async function main() {
       `（共 ${assets.length} 条）` +
       (webDirs.length > 0
         ? `到 Web: ${webDirs.map(displayPath).join('、')}`
-        : '（没有 Web 目标，只同步了 Unity Resources）'),
+        : ''),
   );
 
   if (compressPng && pngStats.total > 0) {
@@ -491,15 +381,10 @@ async function main() {
   for (const warning of warnings) console.warn('[asset-pipeline] 警告:', warning);
   for (const error of errors) console.error('[asset-pipeline] 错误:', error);
 
-  // 资产同步完不等于 Unity 里的代码也是新的：只改了 TS 却只跑 assets 时，
-  // Unity 会继续跑上一份 .bytes，界面看起来"资源没生效"。这里点出来。
-  // 客户端项目目录不参与仓库的 games/ 与 Unity 工程，跳过这项检查避免噪音。
-  if (useDefaults) await reportStaleBundles();
-
   if (errors.length > 0) {
     process.exitCode = 1;
   } else {
-    console.log('[asset-pipeline] 完成，双端资产保持一致。');
+    console.log('[asset-pipeline] 完成，资源同步完成。');
   }
 }
 
@@ -508,13 +393,8 @@ async function main() {
 // 源：assets/hao2d/<项目名>/，Hao2DEditor「导出运行时」（⌘E）的整套产物：
 //   <骨架名>_ske.json + <项目名>_atlas.json + <项目名>_0.png…
 // Web：原样镜像到 games/<name>/public/assets/hao2d/（hao2d-three.js 直接加载）。
-// Unity：复制到各工程 Resources/haots/hao2d/<项目名>/，再由 `npm run hao2d:convert`
-//   起 Unity batchmode 跑 Hao2DBatchConvert.ImportBatch —— 转成 .hao2d 并删掉中间 JSON
-//   （Resources 只留 .hao2d + 图集页 png）。游戏两侧都用 res://hao2d/<项目名>/<骨架名> 引用。
-//
 // 同步规则（保持幂等、不误删转换产物）：
 //   - 源里消失的整个项目目录 → 两端一起删；
-//   - Unity 项目目录内部只复制/覆盖源文件 + 清理源里没有的 png/json，**保留 .hao2d / *_Hao2D.mat**；
 //   - 中间 JSON（ske/atlas）由转换脚本负责删除，这里不动。
 /**
  * @param {{ remoteDirs: Array<{dir: string, tags?: string[]}>, remoteRoots: string[],
@@ -597,40 +477,14 @@ async function syncHao2d(remoteCtx) {
       }
     }
 
-    // Unity：覆盖复制源文件；清掉源里没有的 png/json（保留 .hao2d / *_Hao2D.mat 生成物）
-    for (const resources of unityResourcesDirs) {
-      const target = path.join(resources, 'haots', 'hao2d', name);
-      await mkdir(target, { recursive: true });
-
-      const existing = new Set(await listFiles(target, target, [], false));
-      for (const file of files) {
-        existing.delete(file);
-        const dest = path.join(target, file);
-        await mkdir(path.dirname(dest), { recursive: true });
-        const fileExt = path.extname(file).toLowerCase();
-        if (fileExt === '.png' && compressPng) {
-          const bytes = await readExportBytes(path.join(sourceDir, file), fileExt, remoteCtx.warnings, `hao2d/${name}/${file}`);
-          await writeFile(dest, bytes);
-        } else {
-          await copyFile(path.join(sourceDir, file), dest);
-        }
-      }
-      for (const stale of existing) {
-        // 生成物（.hao2d / 材质）不删；源里没有的 png/json 是旧同步残留，清掉
-        if (stale.endsWith('.hao2d') || stale.endsWith('.mat')) continue;
-        await rm(path.join(target, stale), { force: true });
-        await rm(`${path.join(target, stale)}.meta`, { force: true });
-      }
-    }
     console.log(
       `[asset-pipeline] Hao2D：${name}（${skeFiles.length} 个骨架）→ ` +
         (remoteCount > 0
-          ? `远程 ${remoteCount} 个文件 + Web 本地 ${localFiles.length} 个 + Unity Resources`
-          : 'Web + Unity Resources'),
+          ? `远程 ${remoteCount} 个文件 + Web 本地 ${localFiles.length} 个`
+          : 'Web'),
     );
   }
 
-  // 源里消失的项目目录：两端一起删（含 .meta，避免 Unity 里留下孤立资源）
   const staleProject = (dir, keep) =>
     readdir(dir, { withFileTypes: true })
       .catch(() => [])
@@ -638,8 +492,7 @@ async function syncHao2d(remoteCtx) {
         entries.filter((entry) => entry.isDirectory() && !keep.includes(entry.name)).map((entry) => entry.name),
       );
 
-  const unityHao2dRoots = unityResourcesDirs.map((resources) => path.join(resources, 'haots', 'hao2d'));
-  for (const dir of [...webDirs.map((webDir) => path.join(webDir, 'hao2d')), ...unityHao2dRoots]) {
+  for (const dir of webDirs.map((webDir) => path.join(webDir, 'hao2d'))) {
     for (const name of await staleProject(dir, projectNames)) {
       await rm(path.join(dir, name), { recursive: true, force: true });
       await rm(`${path.join(dir, name)}.meta`, { force: true });
@@ -647,7 +500,7 @@ async function syncHao2d(remoteCtx) {
     }
   }
 
-  console.log('[asset-pipeline] Hao2D：同步完成。Unity 端生成 .hao2d 请运行 npm run hao2d:convert');
+
 }
 
 await main();

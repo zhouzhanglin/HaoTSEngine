@@ -13,7 +13,7 @@ export interface GameHandle {
 }
 
 /**
- * 游戏逻辑：三端共用（Web / Unity / 微信）。
+ * 游戏逻辑：各平台共用。
  * 这里只允许 `import '@haots/core'`，不要直接依赖 three 或后端包。
  */
 export function createGame(engine: IEngine & { ugui: UGUIRoot }): GameHandle {

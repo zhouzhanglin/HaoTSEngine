@@ -387,7 +387,7 @@
     .ugui-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px; }
     .ugui-preset-btn { padding: 3px 4px; font-size: 10px; }
 
-    /* ---- Unity 风格 RectTransform 面板 ---- */
+    /* ---- RectTransform 面板 ---- */
     .rt-top { display: flex; gap: 10px; align-items: stretch; margin-bottom: 10px; }
     .rt-preset-wrap {
       flex: none;
@@ -997,7 +997,6 @@
     const asset = {
       path: `res://${source}`,
       source,
-      unity: `haots/${base}`,
       notes: { description: '', tags: [], aiHint: '' },
     };
     state.manifest.assets.push(asset);
@@ -1157,7 +1156,6 @@
         <div class="kv">
           <span class="k">res:// 路径</span><span class="v">${esc(asset.path)}</span>
           <span class="k">源文件</span><span class="v">assets/${esc(asset.source)}</span>
-          <span class="k">Unity</span><span class="v">${esc(asset.unity ?? '（未设置，管线按源文件路径同步）')}</span>
         </div>
       </div>
 
@@ -1183,7 +1181,7 @@
         <h2>图集</h2>
         <label class="row" style="gap: 8px; cursor: pointer;">
           <input type="checkbox" id="f-atlas-exclude" ${asset.atlasExclude === true ? 'checked' : ''} style="width: auto;" />
-          <span>不参与图集（单独导出到 Web / Unity）</span>
+          <span>不参与图集（单独导出到 Web / 微信）</span>
         </label>
         <p class="hint">所属目录 <span class="mono">${esc(assetDir)}/</span> 已启用图集；取消勾选会打进图集，勾选后保持独立文件。</p>
       </div>` : ''}
@@ -1218,7 +1216,7 @@
         <div id="slice-block">
           ${slice ? sliceControls(slice) : '<div class="row"><span class="hint">未设置。UI 碎图常需要九宫格信息，供 AI 生成正确的拉伸代码。</span><span class="grow"></span><button id="btn-slice-add">启用九宫格</button></div>'}
         </div>
-        <p class="hint">数值是相对原图四边的内缩距离；可在预览里直接拖动橙色线。保存后重跑 <span class="mono">npm run assets</span> 生成切片表（导出时四舍五入为整数，Unity 的 slice 只接受整数像素），Web 与 Unity 会自动按 <span class="mono">res://</span> 路径应用九宫格。</p>
+        <p class="hint">数值是相对原图四边的内缩距离；可在预览里直接拖动橙色线。保存后重跑 <span class="mono">npm run assets</span> 生成切片表（导出时四舍五入为整数，切片使用整数像素），Web 与微信 会自动按 <span class="mono">res://</span> 路径应用九宫格。</p>
       </div>
 
       <div class="section">

@@ -10,7 +10,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import type { FrameworkInfo, ProjectRecord, ProjectSummary } from '../../shared/types';
 import { Badge, Button, Card, SectionTitle, Spinner } from '../components/ui';
-import { formatTime, relativeTime, shortenPath, TYPE_LABEL, TYPE_TONE, VARIANT_LABEL } from '../lib/format';
+import { formatTime, relativeTime, shortenPath, TYPE_LABEL, TYPE_TONE } from '../lib/format';
 import { api, errorMessage } from '../lib/ipc';
 
 type Tab = 'overview' | 'assets' | 'export' | 'preview';
@@ -106,7 +106,7 @@ export function ProjectOverview({
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Metric label="资源条目" value={`${summary?.assetCount ?? 0}`} hint="manifest 中登记的资产" />
             <Metric label="图集页" value={`${summary?.atlasPages ?? 0}`} hint="自动打包的图集页数量" />
-            <Metric label="导出工程" value={`${record.exports.length}`} hint="Web / 微信 / Unity / Native" />
+            <Metric label="导出工程" value={`${record.exports.length}`} hint="Web / 微信 / Native" />
             <Metric label="最近导出" value={relativeTime(summary?.lastExportAt)} hint="最后一次成功导出" />
           </div>
 
@@ -122,7 +122,7 @@ export function ProjectOverview({
               <Action
                 icon={<UploadCloud size={15} />}
                 title="导出工程"
-                description="Web、微信小游戏、Unity、Native (C++)"
+                description="Web、微信小游戏、Native (C++)"
                 onClick={() => onNavigate('export')}
               />
               <Action
@@ -153,7 +153,7 @@ export function ProjectOverview({
             />
             {recent.length === 0 ? (
               <div className="rounded-xl border border-dashed border-white/[0.08] px-4 py-8 text-center text-[12px] text-[#5C6B7A]">
-                还没有导出记录。先在「导出」页生成一个 Web 或 Unity 工程。
+                还没有导出记录。先在「导出」页生成一个 Web 工程。
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -166,7 +166,6 @@ export function ProjectOverview({
                   >
                     <Badge tone={TYPE_TONE[item.type]} className="shrink-0">
                       {TYPE_LABEL[item.type]}
-                      {item.unityVariant ? ` · ${VARIANT_LABEL[item.unityVariant]}` : ''}
                     </Badge>
                     <span className="min-w-0 flex-1 truncate text-[12.5px] text-[#E6EDF3]">{item.name}</span>
                     <span className="mono hidden max-w-[240px] truncate text-[10.5px] text-[#5C6B7A] md:block">
@@ -193,11 +192,7 @@ export function ProjectOverview({
           <Card className="space-y-2.5">
             <SectionTitle title="健康检查" subtitle="导出前的环境自检" />
             <Health ok={Boolean(framework?.nodeModules)} label="构建依赖（esbuild / vite）" />
-            <Health ok={Boolean(framework?.puerts.core && framework?.puerts.v8)} label="共享 Puerts（core + v8）" />
-            <Health
-              ok={Boolean(framework?.templates.every((item) => item.exists))}
-              label="Unity 2022 / Unity 6 模板"
-            />
+
             <Health ok={record.exports.length > 0} label="至少一个导出工程" />
           </Card>
         </div>

@@ -1,28 +1,21 @@
 import { ExternalLink, FolderSearch, FolderUp, Package, Play, RefreshCw, Trash2, UploadCloud, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ExportType, ProjectRecord, UnityVariant } from '../../shared/types';
+import type { ExportType, ProjectRecord } from '../../shared/types';
 import { Badge, Button, Field, Input, Modal, SectionTitle, Segmented, Spinner } from '../components/ui';
-import { formatTime, relativeTime, shortenPath, TYPE_LABEL, TYPE_TONE, VARIANT_LABEL } from '../lib/format';
+import { formatTime, relativeTime, shortenPath, TYPE_LABEL, TYPE_TONE } from '../lib/format';
 import { api, errorMessage } from '../lib/ipc';
 
 const TYPES: Array<{ value: ExportType; label: string }> = [
   { value: 'web', label: 'Web' },
   { value: 'weixin', label: '微信小游戏' },
-  { value: 'unity', label: 'Unity 工程' },
   { value: 'native', label: 'Native (C++)' },
   { value: 'ios', label: 'iOS (Xcode)' },
   { value: 'android', label: 'Android (Studio)' },
 ];
 
-const VARIANTS: Array<{ value: UnityVariant; label: string }> = [
-  { value: 'unity6', label: 'Unity 6' },
-  { value: 'unity2022', label: 'Unity 2022' },
-];
-
 interface FormState {
   web: { name: string; base: string; compressPng: boolean };
   weixin: { name: string; cdn: string; appid: string; compressPng: boolean };
-  unity: { name: string; variant: UnityVariant; compressPng: boolean };
   native: { name: string; compressPng: boolean };
   ios: { name: string; bundleId: string; deploymentTarget: string; compressPng: boolean };
   android: { name: string; packageId: string; minSdk: string; targetSdk: string; buildApk: boolean; compressPng: boolean };
@@ -35,7 +28,6 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
   const [forms, setForms] = useState<FormState>({
     web: { name: 'web-v1', base: '', compressPng: true },
     weixin: { name: 'weixin-v1', cdn: '', appid: '', compressPng: true },
-    unity: { name: 'unity6-v1', variant: 'unity6', compressPng: false },
     native: { name: 'native-v1', compressPng: false },
     ios: { name: 'ios-v1', bundleId: 'com.haots.game', deploymentTarget: '16.0', compressPng: false },
     android: { name: 'android-v1', packageId: 'com.haots.game', minSdk: '24', targetSdk: '34', buildApk: false, compressPng: false },
@@ -132,14 +124,7 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
           await load();
           return;
         }
-      } else {
-        await api.exports.create(projectId, {
-          type,
-          name: forms.unity.name.trim(),
-          outRoot: outRoot.trim() || undefined,
-          unityVariant: forms.unity.variant,
-          compressPng: forms.unity.compressPng,
-        });
+
       }
       setMessage('导出完成，记录已写入 project.json');
       await load();
@@ -323,24 +308,6 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
             </>
           ) : null}
 
-          {type === 'unity' ? (
-            <>
-              <Field label="工程名" hint="Unity 工程目录名与 productName 都用它">
-                <Input
-                  value={forms.unity.name}
-                  onChange={(event) => setForms({ ...forms, unity: { ...forms.unity, name: event.target.value } })}
-                />
-              </Field>
-              <Field label="Unity 版本" hint="完整工程副本，含共享 Puerts，可被 Unity 直接打开">
-                <Segmented
-                  value={forms.unity.variant}
-                  options={VARIANTS}
-                  onChange={(value) => setForms({ ...forms, unity: { ...forms.unity, variant: value } })}
-                />
-              </Field>
-            </>
-          ) : null}
-
           {type === 'native' ? (
             <Field label="工程名" hint="输出 game.js + assets/ + remote/，可直接交给 HaoEngineCpp 运行">
               <Input
@@ -459,9 +426,7 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
             开始导出
           </Button>
           <p className="text-[11px] leading-relaxed text-[#5C6B7A]">
-            {type === 'unity'
-              ? '会复制 Unity 模板与约 260MB 的 Puerts，首次导出可能稍慢；之后改代码或资源都用「同步」。'
-              : type === 'weixin'
+            {type === 'weixin'
                 ? '会重新打包主包、物理分包与资源分包，并校验 4MB / 30MB 包体上限。'
                 : type === 'native'
                   ? '打包为精简 IIFE（剥离 three.js 与 rapier.wasm）并复制资源，可一键用 HaoEngineCpp 原生窗口运行，或拷贝到 Android / iOS 工程。'
@@ -504,7 +469,6 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone={TYPE_TONE[item.type]}>{TYPE_LABEL[item.type]}</Badge>
-                      {item.unityVariant ? <Badge>{VARIANT_LABEL[item.unityVariant]}</Badge> : null}
                       <span className="text-[13px] text-[#E6EDF3]">{item.name}</span>
                       {stale ? (
                         <Badge tone="text-warn border-warn/30 bg-warn/10">资源有更新</Badge>

@@ -1,9 +1,5 @@
 /**
- * Puerts (V8) 环境缺失的宿主 API 垫片。
- *
- * rapier3d-compat 会把 wasm 以 base64 内嵌在 JS 里，运行时用 atob 解码，
- * 而 Unity 的 V8 环境没有 atob/btoa/performance，因此必须补齐。
- * 这是"双端同一份物理内核"能成立的关键前提。
+ * 为缺少 atob、btoa 或 performance 的运行环境提供 Rapier 所需的宿主 API。
  */
 export function ensureRuntimeShims(): void {
   const g = globalThis as any;
