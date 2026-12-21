@@ -89,6 +89,17 @@ describe('WorldSpace 指针命中', () => {
     expect(renderer.hitTestWorld(639, 359)).toEqual({ x: 639, y: 359 });
   });
 
+  it('旋转画布的命中点与逻辑 Canvas 变换一致', () => {
+    const renderer = new ThreeUGUIRenderer(fakeRendererWithRect());
+    renderer.createNode({ ...worldCanvasNode(), rotation: 90 });
+    renderer.setWorldCamera(worldCamera());
+    const hit = renderer.hitTestWorld(420, 180)!;
+    expect(hit.x).toBeCloseTo(420);
+    expect(hit.y).toBeCloseTo(180);
+    const q = renderer['records'].get(1)!.object.quaternion;
+    expect(q.z).toBeCloseTo(-Math.SQRT1_2);
+  });
+
   it('超出画布矩形 / 无相机 / 非 WorldSpace 返回 null', () => {
     const renderer = new ThreeUGUIRenderer(fakeRendererWithRect());
     renderer.createNode(worldCanvasNode());

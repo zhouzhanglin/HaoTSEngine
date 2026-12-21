@@ -1,4 +1,4 @@
-<!-- haots-template: 14 -->
+<!-- haots-template: 15 -->
 # __NAME__
 
 游戏代码位于 `games/__SLUG__/src/`，资源位于 `assets/`。框架 API 见 `docs/FRAMEWORK.md`，开发约定见 `AGENTS.md`。
@@ -28,3 +28,7 @@ Studio 导出 ASTC 纹理，设备不支持时自动解码为 RGBA8。代码继�
 运行 `npm run build:weixin -- <游戏名>`，默认输出到 `dist/weixin/<游戏名>/`。
 可用 `--out <目录>` 指定输出位置，修改该目录的 `config.json` 后重新导出生效。
 Desktop 导出写入项目的 `exports/weixin/`。
+
+## UGUI 旋转
+
+通过 `transform.localRotation` 设置顺时针角度，单位为度。使用 `tweens.ugui(node).rotateTo(degrees, duration)` 可补间旋转。

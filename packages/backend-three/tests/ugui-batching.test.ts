@@ -438,3 +438,39 @@ describe('画布 pass 缓存', () => {
     expect(order()).toEqual([4, 1]);
   });
 });
+
+describe('UGUI rotation rendering', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('applies pivot rotation and updates batches when rotation changes', () => {
+    installFakeCanvas();
+    const renderer = new ThreeUGUIRenderer(fakeRenderer());
+    renderer.createNode(canvasNode());
+    renderer.createNode({ ...imageNode(2, 1, 10), pivot: { x: 0, y: 0 }, rotation: 90, scale: { x: 2, y: 1 } });
+    renderer.createNode(imageNode(3, 2, 120));
+    renderer.render();
+    const record = renderer['records'].get(2)!;
+    expect(record.object.rotation.z).toBeCloseTo(-Math.PI / 2);
+    expect(record.object.position.x).toBeCloseTo(-335);
+    expect(record.object.position.y).toBeCloseTo(60);
+    renderer.updateNode(2, { rotation: 0 });
+    renderer.render();
+    expect(record.object.rotation.z).toBeCloseTo(0);
+    expect(renderer['batches'].size).toBeGreaterThan(0);
+  });
+
+  it('clips against rotated and mirrored mask edges', () => {
+    installFakeCanvas();
+    const renderer = new ThreeUGUIRenderer(fakeRenderer());
+    renderer.createNode(canvasNode());
+    renderer.createNode({
+      ...imageNode(2, 1, 10), clipRect: { x: 0, y: 0, width: 20, height: 20 }, clipKey: '9',
+      clipQuads: [[{ x: 10, y: 0 }, { x: 0, y: 10 }, { x: 10, y: 20 }, { x: 20, y: 10 }]],
+    });
+    renderer.render();
+    const planes = renderer['records'].get(2)!.clipPlanes!;
+    expect(planes).toHaveLength(4);
+    expect(planes.every(p => p.distanceToPoint(new THREE.Vector3(10, -10, 0)) >= 0)).toBe(true);
+    expect(planes.some(p => p.distanceToPoint(new THREE.Vector3(0, 0, 0)) < 0)).toBe(true);
+  });
+});

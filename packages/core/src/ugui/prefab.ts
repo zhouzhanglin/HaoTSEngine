@@ -62,6 +62,7 @@ export interface UGUIRectSpec {
   sizeDelta?: Partial<UGUIVector2>;
   pivot?: Partial<UGUIVector2>;
   localScale?: Partial<UGUIVector2>;
+  localRotation?: number;
 }
 
 export interface UGUIComponentSpecBase {
@@ -465,6 +466,7 @@ function applyRect(obj: UGUIObject, rect?: UGUIRectSpec): void {
     if (rect.pivot.x !== undefined) t.pivot.x = rect.pivot.x;
     if (rect.pivot.y !== undefined) t.pivot.y = rect.pivot.y;
   }
+  if (rect.localRotation !== undefined && Number.isFinite(rect.localRotation)) t.localRotation = rect.localRotation;
   if (rect.localScale) {
     if (rect.localScale.x !== undefined) t.localScale.x = rect.localScale.x;
     if (rect.localScale.y !== undefined) t.localScale.y = rect.localScale.y;
@@ -1268,6 +1270,7 @@ export function serializeUGUI(
         anchoredPosition: { x: t.anchoredPosition.x, y: t.anchoredPosition.y },
         sizeDelta: { x: t.sizeDelta.x, y: t.sizeDelta.y },
         pivot: { x: t.pivot.x, y: t.pivot.y },
+        ...(t.localRotation !== 0 ? { localRotation: t.localRotation } : {}),
         ...(t.localScale.x !== 1 || t.localScale.y !== 1
           ? { localScale: { x: t.localScale.x, y: t.localScale.y } }
           : {}),

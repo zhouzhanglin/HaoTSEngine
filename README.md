@@ -1,4 +1,4 @@
-<!-- haots-doc-version: 13 -->
+<!-- haots-doc-version: 14 -->
 # HaoTSGame
 
 跨平台 TypeScript 游戏框架。游戏逻辑依赖 `@haots/core`，通过平台入口创建引擎。支持 Web（Three.js）、微信小游戏和 HaoEngineCpp 原生端。HaoTS Studio 提供项目管理、资源编辑、预览与导出。
@@ -38,6 +38,17 @@ npm run build:native -- air-strike
 ## UI
 
 UGUI 支持 Canvas、RectTransform、Image、Text、Button、布局组件和自定义 MeshGraphic。界面可通过 `.ugui.json` 配置加载。全屏网格使用节点的 `transform.rect` 尺寸，默认坐标空间为 `pixel`。弹窗缩放应作用于包含内容的父节点。
+
+普通 UGUI 节点可设置 `transform.localRotation`，单位为度，正值沿屏幕顺时针旋转。旋转围绕 `pivot`，会作用于子节点和点击区域，布局尺寸保持不变。多层旋转与非均匀缩放可以组合使用。
+
+```ts
+panel.transform.pivot.x = 0.5;
+panel.transform.pivot.y = 0.5;
+panel.transform.localRotation = 30;
+tweens.ugui(panel).rotateTo(90, 0.4);
+```
+
+预制体的 `rect.localRotation` 可保存该角度。旋转遮罩按变换后的边界裁剪。WorldSpace 画布的三维摆放继续使用 `worldEuler`。
 
 ## Studio
 

@@ -28,6 +28,8 @@ export class RectTransform {
    * 缩放由渲染端围绕 pivot 应用，tween（scaleTo）直接改这里的字段即可。
    */
   readonly localScale: UGUIVector2 = { x: 1, y: 1 };
+  /** 围绕 pivot 顺时针旋转的角度，单位为度。布局矩形保持不变。 */
+  localRotation = 0;
 
   /** 归属元素（由 UGUIObject 构造时回填） */
   owner: UGUIObject | null = null;
@@ -234,27 +236,40 @@ export class RectTransform {
    * 若任一轴 localScale 为 0 返回 null。
    */
   worldToLocalPoint(worldX: number, worldY: number): UGUIVector2 | null {
-    // 布局矩形保留未缩放坐标，依次撤销从根到当前节点的缩放。
-    const ancestors: RectTransform[] = [];
-    for (let parent = this.parent; parent; parent = parent.transform.parent) {
-      const t = parent.transform;
-      if (t.localScale.x !== 1 || t.localScale.y !== 1) ancestors.push(t);
+    // 先撤销祖先变换，再撤销自身变换。非均匀缩放与旋转的顺序不能交换。
+    const chain: RectTransform[] = [];
+    for (let t: RectTransform | null = this; t; t = t.parent?.transform ?? null) {
+      if (t.localRotation !== 0 || t.localScale.x !== 1 || t.localScale.y !== 1) chain.push(t);
     }
-    for (let i = ancestors.length - 1; i >= 0; i--) {
-      const t = ancestors[i];
-      if (t.localScale.x === 0 || t.localScale.y === 0) return null;
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const t = chain[i];
+      const sx = t.localScale.x, sy = t.localScale.y;
+      if (!sx || !sy || !Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(t.localRotation)) return null;
       const px = t._worldRect.x + t.pivot.x * t._worldRect.width;
       const py = t._worldRect.y + t.pivot.y * t._worldRect.height;
-      worldX = px + (worldX - px) / t.localScale.x;
-      worldY = py + (worldY - py) / t.localScale.y;
+      const angle = t.localRotation * Math.PI / 180;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const dx = worldX - px, dy = worldY - py;
+      worldX = px + (c * dx + s * dy) / sx;
+      worldY = py + (-s * dx + c * dy) / sy;
     }
-    if (this.localScale.x === 0 || this.localScale.y === 0) return null;
-    const rect = this._worldRect;
-    const pivotX = rect.x + this.pivot.x * rect.width;
-    const pivotY = rect.y + this.pivot.y * rect.height;
-    const x = pivotX + (worldX - pivotX) / this.localScale.x;
-    const y = pivotY + (worldY - pivotY) / this.localScale.y;
-    return { x: x - rect.x, y: y - rect.y };
+    return { x: worldX - this._worldRect.x, y: worldY - this._worldRect.y };
+  }
+
+  /** 将节点左上角起算的局部坐标转换为 Canvas 坐标。 */
+  localToWorldPoint(x: number, y: number): UGUIVector2 {
+    x += this._worldRect.x;
+    y += this._worldRect.y;
+    for (let t: RectTransform | null = this; t; t = t.parent?.transform ?? null) {
+      const px = t._worldRect.x + t.pivot.x * t._worldRect.width;
+      const py = t._worldRect.y + t.pivot.y * t._worldRect.height;
+      const dx = (x - px) * t.localScale.x, dy = (y - py) * t.localScale.y;
+      const angle = t.localRotation * Math.PI / 180;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      x = px + c * dx - s * dy;
+      y = py + s * dx + c * dy;
+    }
+    return { x, y };
   }
 
   /**

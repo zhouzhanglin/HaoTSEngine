@@ -68,6 +68,11 @@ export class UGUITweenHandle {
     return this.system.to(scale, { x, y }, duration, options);
   }
 
+  /** 围绕 pivot 补间顺时针角度，单位为度。 */
+  rotateTo(degrees: number, duration: number, options: TweenOptions = {}): Tween {
+    return this.system.to(this.rectTransform, { localRotation: degrees }, duration, options);
+  }
+
   /** `DOFade`：补间 CanvasGroup.alpha，目标没有 CanvasGroup 时自动挂载 */
   fade(to: number, duration: number, options: TweenOptions = {}): Tween {
     let group = this.object.getComponent(CanvasGroup);

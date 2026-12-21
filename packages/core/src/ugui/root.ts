@@ -66,6 +66,7 @@ interface KnownNode {
 interface NodeContext {
   active: boolean;
   clipRect: UGUIRect | null;
+  clipQuads: Array<Array<{ x: number; y: number }>> | null;
   clipKey: string | null;
   groupAlpha: number;
   hiddenGraphic: boolean;
@@ -374,12 +375,33 @@ export class UGUIRoot {
       // 裁剪：父级结果 + 自身遮罩（与 clipRectFor / clipKeyFor 同一条链、同一顺序）
       let clipRect: UGUIRect | null = parentCtx ? parentCtx.clipRect : null;
       let clipKey: string | null = parentCtx ? parentCtx.clipKey : null;
+      let clipQuads = parentCtx?.clipQuads ?? null;
       const masking = (rectMask?.enabled ?? false) || (mask?.enabled ?? false);
       if (masking && active) {
-        const rect = object.transform.worldRect;
-        clipRect = clipRect
-          ? intersectRect(clipRect, rect)
-          : { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+        const t = object.transform;
+        const rect = t.worldRect;
+        const quad = [
+          t.localToWorldPoint(0, 0), t.localToWorldPoint(rect.width, 0),
+          t.localToWorldPoint(rect.width, rect.height), t.localToWorldPoint(0, rect.height),
+        ];
+        const xs = quad.map(p => p.x), ys = quad.map(p => p.y);
+        const x = Math.min(...xs), y = Math.min(...ys);
+        const bounds = { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+        const axisAligned = quad.every((p, i) => {
+          const q = quad[(i + 1) % 4];
+          return Math.abs(p.x - q.x) < 1e-8 || Math.abs(p.y - q.y) < 1e-8;
+        });
+        if (clipQuads || !axisAligned) {
+          // 未旋转的祖先可合并成一个矩形，旋转后保留各级真实边界。
+          const previous = clipQuads ?? (clipRect ? [[
+            { x: clipRect.x, y: clipRect.y },
+            { x: clipRect.x + clipRect.width, y: clipRect.y },
+            { x: clipRect.x + clipRect.width, y: clipRect.y + clipRect.height },
+            { x: clipRect.x, y: clipRect.y + clipRect.height },
+          ]] : []);
+          clipQuads = [...previous, quad];
+        }
+        clipRect = clipRect ? intersectRect(clipRect, bounds) : bounds;
         clipKey = clipKey ? `${object.id},${clipKey}` : `${object.id}`;
       }
 
@@ -392,6 +414,7 @@ export class UGUIRoot {
       contexts.set(object.id, {
         active,
         clipRect,
+        clipQuads,
         clipKey,
         groupAlpha,
         hiddenGraphic: mask !== null && mask.enabled && !mask.showMaskGraphic,
@@ -540,6 +563,7 @@ export class UGUIRoot {
     const scale = target.scale ?? (target.scale = { x: 1, y: 1 });
     scale.x = scaleSource.x;
     scale.y = scaleSource.y;
+    target.rotation = object.transform.localRotation;
 
     target.active = ctx.active;
     target.renderOrder = object.transform.renderOrder;
@@ -553,6 +577,7 @@ export class UGUIRoot {
     } else {
       target.clipRect = null;
     }
+    target.clipQuads = ctx.clipQuads;
     target.clipKey = ctx.clipKey;
 
     // 先清掉可选字段，避免上一帧的残留被 diff 当成「没变」
@@ -682,6 +707,7 @@ export class UGUIRoot {
 
     // pivot / localScale：仅变化时下发（tween 直改 transform.localScale 也会被这里捕获）
     if (!sameVec2(prev.pivot, next.pivot)) changes.pivot = next.pivot ? { ...next.pivot } : undefined;
+    if (prev.rotation !== next.rotation) changes.rotation = next.rotation ?? 0;
     if (!sameVec2(prev.scale, next.scale)) changes.scale = next.scale ? { ...next.scale } : undefined;
 
     if (prev.active !== next.active) changes.active = next.active;
@@ -718,6 +744,9 @@ export class UGUIRoot {
     if (!sameEffects(prev.effects, next.effects)) changes.effects = next.effects;
     if (!sameClipRect(prev.clipRect, next.clipRect)) changes.clipRect = next.clipRect;
     // 裁剪来源变了才需要换材质；矩形平移（滚动）只更新裁剪平面
+    if (!sameClipQuads(prev.clipQuads, next.clipQuads)) {
+      changes.clipQuads = next.clipQuads ?? null;
+    }
     if (prev.clipKey !== next.clipKey) changes.clipKey = next.clipKey ?? null;
 
     if (!sameCanvas(prev.canvas, next.canvas)) changes.canvas = next.canvas;
@@ -778,6 +807,13 @@ function sameTextOutline(a: UGUITextOutline | null | undefined, b: UGUITextOutli
 function sameMesh(a: UGUIMeshData | null | undefined, b: UGUIMeshData | null | undefined): boolean {
   if (!a || !b) return a === b;
   return a.version === b.version;
+}
+
+function sameClipQuads(a: UGUIRenderNode['clipQuads'], b: UGUIRenderNode['clipQuads']): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((quad, i) => quad.length === b[i].length &&
+    quad.every((p, j) => p.x === b[i][j].x && p.y === b[i][j].y));
 }
 
 function sameClipRect(a: UGUIRect | null | undefined, b: UGUIRect | null | undefined): boolean {

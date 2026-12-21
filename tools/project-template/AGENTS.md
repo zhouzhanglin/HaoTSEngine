@@ -1,4 +1,4 @@
-<!-- haots-template: 14 -->
+<!-- haots-template: 15 -->
 # __NAME__ 开发约定
 
 - 游戏逻辑放在 `games/__SLUG__/src/`，通过 `@haots/core` 使用引擎接口。
@@ -11,3 +11,4 @@
 - 平台差异使用 `@haots/core` 的 `getRuntimePlatform()`，在平台入口初始化后读取。桥接接入和清理方式见 `docs/FRAMEWORK.md`。
 - 纹理路径继续使用原始 PNG 的 `res://` 路径。Studio 导出 ASTC，设备不支持时自动解码为 RGBA8。
 - `library/` 是可删除的资源缓存，Studio 自动生成，勿提交到 Git。
+- 普通 UGUI 节点使用 `transform.localRotation` 设置顺时针角度，单位为度，围绕 pivot 旋转。

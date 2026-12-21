@@ -123,6 +123,8 @@ interface NodeRecord {
    * object.position 在 updateHierarchy 里按 pivot 做缩放中心补偿。
    */
   localScale: { x: number; y: number };
+  localRotation: number;
+  clipQuads: Array<Array<{ x: number; y: number }>> | null;
   object: THREE.Object3D;
   mesh: THREE.Mesh | null;
   material: THREE.MeshBasicMaterial | null;
@@ -371,6 +373,7 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
   >();
   /** 结构性变化（节点增删 / 换父 / 画布模式）：整树重算位置 */
   private hierarchyAllDirty = false;
+  private worldClipDirty = false;
   /**
    * 只有这些画布的节点需要重算位置。
    *
@@ -482,6 +485,8 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
       rect: { ...node.rect },
       pivot: node.pivot ? { ...node.pivot } : { x: 0.5, y: 0.5 },
       localScale: node.scale ? { ...node.scale } : { x: 1, y: 1 },
+      localRotation: node.rotation ?? 0,
+      clipQuads: null,
       object,
       mesh,
       material: null,
@@ -587,7 +592,11 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
       // 祖先隐藏会连带子节点一起消失，该画布的分段必须重算（成员要拆出去）
       this.markBatchLayoutDirty(this.canvasRootIndexOf(record));
     }
-    if (changes.scale !== undefined || changes.pivot !== undefined) {
+    if (changes.rotation !== undefined) {
+      record.localRotation = changes.rotation;
+      this.markBatchLayoutDirty(this.canvasRootIndexOf(record));
+    }
+    if (changes.scale !== undefined || changes.pivot !== undefined || changes.rotation !== undefined) {
       // localScale / pivot 变化：object.scale 与摆位都要按新值重算
       //（tween 直改 transform.localScale 后由 core diff 送到这里）
       if (changes.scale !== undefined) record.localScale = { ...changes.scale };
@@ -707,7 +716,8 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
       );
     }
     if (changes.effects !== undefined) this.applyEffects(record, changes.effects ?? []);
-    if (changes.clipRect !== undefined || changes.clipKey !== undefined) {
+    if (changes.clipQuads !== undefined) record.clipQuads = changes.clipQuads;
+    if (changes.clipRect !== undefined || changes.clipKey !== undefined || changes.clipQuads !== undefined) {
       this.applyClip(
         record,
         changes.clipRect !== undefined ? (changes.clipRect ?? null) : record.clipRect,
@@ -1048,6 +1058,15 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
   render(): void {
     // 本帧所有 rect/scale 变化统一在这里落成对象树位置（一帧一次，而不是逐节点）
     if (this.hierarchyDirty) this.updateHierarchy();
+    if (this.worldClipDirty) {
+      this.worldClipDirty = false;
+      for (const record of this.records.values()) {
+        const root = this.records.get(record.canvasRootId);
+        if (record.clipRect && root?.canvasState?.renderMode === 'WorldSpace') {
+          this.applyClip(record, record.clipRect);
+        }
+      }
+    }
 
     // 首帧 / 画布矩形变化：做一次全量可见性重算（否则早期创建的节点会一直隐藏）
     // 前 3 帧也各做一次：布局常常晚一两帧才稳定（尺寸从 0 变成真实值）
@@ -1185,6 +1204,7 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
       );
     }
     this.applyEffects(record, node.effects ?? []);
+    record.clipQuads = node.clipQuads ?? null;
     this.applyClip(record, node.clipRect ?? null, node.clipKey ?? null);
   }
 
@@ -1213,6 +1233,10 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
 
   /** 节点是否在（带冗余的）可见范围内；范围没建立 / 布局未就绪时一律可见 */
   private isOnScreen(record: NodeRecord): boolean {
+    // 布局矩形未包含祖先变换，变换过的节点交给渲染器处理裁剪。
+    for (let current: NodeRecord | undefined = record; current; current = this.records.get(current.parentId)) {
+      if (current.localRotation !== 0 || current.localScale.x !== 1 || current.localScale.y !== 1) return true;
+    }
     const rect = record.rect;
     // 尺寸为 0 说明布局还没算出来，先不剔（等它有真实尺寸再说）
     if (rect.width <= 0 || rect.height <= 0) return true;
@@ -1348,8 +1372,14 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
       const pivotY = rect.y + record.pivot.y * rect.height;
       const centerX = rect.x + rect.width / 2;
       const centerY = rect.y + rect.height / 2;
-      const scaledCenterX = pivotX + (centerX - pivotX) * ls.x;
-      const scaledCenterY = pivotY + (centerY - pivotY) * ls.y;
+      const angle = record.localRotation * Math.PI / 180;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const dx = (centerX - pivotX) * ls.x, dy = (centerY - pivotY) * ls.y;
+      const scaledCenterX = pivotX + c * dx - s * dy;
+      const scaledCenterY = pivotY + s * dx + c * dy;
+      if (record.object.rotation.x !== 0 || record.object.rotation.y !== 0 || record.object.rotation.z !== -angle) {
+        record.object.rotation.set(0, 0, -angle);
+      }
       record.object.position.set(
         (scaledCenterX - originX) * scale,
         -(scaledCenterY - originY) * scale,
@@ -2193,7 +2223,19 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
   private applyClip(record: NodeRecord, clipRect: UGUIRect | null, clipKey?: string | null): void {
     if (clipKey !== undefined) record.clipKey = clipKey ?? '';
     record.clipRect = clipRect ? { ...clipRect } : null;
-    record.clipPlanes = clipRect ? clipPlanesFor(clipRect, record.canvasScale * this.screenScale()) : null;
+    const scale = record.canvasScale * this.screenScale();
+    const root = this.records.get(record.canvasRootId);
+    if (root?.canvasState?.renderMode === 'WorldSpace' && clipRect) {
+      const { x, y, width, height } = clipRect;
+      const quads = record.clipQuads?.length ? record.clipQuads : [[
+        { x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height },
+      ]];
+      record.clipPlanes = worldClipPlanes(quads, root, this.screenScale());
+    } else {
+      record.clipPlanes = record.clipQuads?.length
+        ? record.clipQuads.flatMap(quad => clipPlanesForQuad(quad, scale))
+        : clipRect ? clipPlanesFor(clipRect, scale) : null;
+    }
     this.applyClipPlanes(record);
     // 裁剪矩形变了：整块内容可能已滚出可视范围
     this.syncObjectVisibility(record);
@@ -2324,7 +2366,15 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     const x = local.x / unit + root.rect.width / 2;
     const y = root.rect.height / 2 - local.y / unit;
     if (x < 0 || y < 0 || x > root.rect.width || y > root.rect.height) return null;
-    return { x, y };
+    // 命中点已在画布自身空间，把根变换重新应用到逻辑 Canvas 坐标，
+    // 供 core 与其他节点使用相同的逆变换。
+    const px = root.rect.x + root.pivot.x * root.rect.width;
+    const py = root.rect.y + root.pivot.y * root.rect.height;
+    const dx = (x + root.rect.x - px) * root.localScale.x;
+    const dy = (y + root.rect.y - py) * root.localScale.y;
+    const angle = root.localRotation * Math.PI / 180;
+    return { x: px + Math.cos(angle) * dx - Math.sin(angle) * dy,
+      y: py + Math.sin(angle) * dx + Math.cos(angle) * dy };
   }
 
   /** 第一个 WorldSpace 根画布（射线命中用；多画布时可能有非 WorldSpace 画布在前） */
@@ -2441,11 +2491,12 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     if (state.renderMode !== 'WorldSpace') {
       // position 由 applyRect 统一摆放（画布中心），这里只复位旋转；
       // 缩放复位到节点自身的 localScale（updateHierarchy 同口径，幂等）
-      record.object.rotation.set(0, 0, 0);
+      record.object.rotation.set(0, 0, -record.localRotation * Math.PI / 180);
       record.object.scale.set(record.localScale.x, record.localScale.y, 1);
       return;
     }
 
+    this.worldClipDirty = true;
     const world = state.world;
     const position = world?.position ?? { x: 0, y: 0, z: 0 };
     const rotation = world?.rotation ?? { x: 0, y: 0, z: 0 };
@@ -2460,6 +2511,15 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
       THREE.MathUtils.degToRad(rotation.z),
       'ZXY',
     );
+
+    // 画布的二维局部旋转围绕面板法线，与世界欧拉角依次组合。
+    if (record.localRotation !== 0) {
+      const q = record.object.quaternion;
+      const half = -record.localRotation * Math.PI / 360;
+      const z = Math.sin(half), w = Math.cos(half);
+      record.object.quaternion.set(q.x * w + q.y * z, q.y * w - q.x * z,
+        q.z * w + q.w * z, q.w * w - q.z * z);
+    }
 
     // 世界尺寸 → 缩放：子孙的局部坐标单位是「UI px × scaleFactor × screenScale」
     // （见 applyRect/updateHierarchy），所以基准宽度必须同口径换算，
@@ -2683,6 +2743,59 @@ function mergeBatchGeometry(members: NodeRecord[], ancestor: THREE.Object3D): TH
  * UI 坐标矩形 → 4 个世界空间裁剪平面（y 轴朝上，UI 的 y 向下取负）。
  * 保留满足 normal·p + constant >= 0 的一侧。
  */
+/** 把逻辑 Canvas 中的遮罩边界投到 WorldSpace 画布平面。 */
+function worldClipPlanes(quads: Array<Array<{ x: number; y: number }>>, root: NodeRecord, screenScale: number): THREE.Plane[] {
+  root.object.updateWorldMatrix(true, false);
+  const rect = root.rect, scale = root.localScale;
+  if (!scale.x || !scale.y) return [new THREE.Plane(new THREE.Vector3(1, 0, 0), -1e20)];
+  const px = rect.x + root.pivot.x * rect.width, py = rect.y + root.pivot.y * rect.height;
+  const angle = root.localRotation * Math.PI / 180;
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const unit = root.canvasScale * screenScale;
+  const project = (p: { x: number; y: number }): THREE.Vector3 => {
+    const dx = p.x - px, dy = p.y - py;
+    const x = px + (c * dx + s * dy) / scale.x;
+    const y = py + (-s * dx + c * dy) / scale.y;
+    return new THREE.Vector3((x - rect.x - rect.width / 2) * unit,
+      -(y - rect.y - rect.height / 2) * unit, 0).applyMatrix4(root.object.matrixWorld);
+  };
+  return quads.flatMap(quad => {
+    if (quad.length !== 4) return [];
+    const points = quad.map(project);
+    const edge = points[1].clone().sub(points[0]);
+    const across = points[2].clone().sub(points[0]);
+    const normal = new THREE.Vector3().crossVectors(edge, across).normalize();
+    const center = points[0].clone().add(points[2]).multiplyScalar(0.5);
+    return points.map((a, i) => {
+      const direction = points[(i + 1) % 4].clone().sub(a);
+      const inward = new THREE.Vector3().crossVectors(normal, direction).normalize();
+      if (inward.dot(center.clone().sub(a)) < 0) inward.multiplyScalar(-1);
+      if (!inward.lengthSq()) return new THREE.Plane(new THREE.Vector3(1, 0, 0), -1e20);
+      return new THREE.Plane().setFromNormalAndCoplanarPoint(inward, a);
+    });
+  });
+}
+
+/** 将 Canvas 四角转换为朝内的世界空间裁剪平面，支持镜像缩放。 */
+function clipPlanesForQuad(quad: Array<{ x: number; y: number }>, scale: number): THREE.Plane[] {
+  if (quad.length !== 4) return [];
+  const points = quad.map(p => ({ x: p.x * scale, y: -p.y * scale }));
+  let area = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = points[i], b = points[(i + 1) % 4];
+    area += a.x * b.y - b.x * a.y;
+  }
+  const sign = area >= 0 ? 1 : -1;
+  return points.map((a, i) => {
+    const b = points[(i + 1) % 4];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (!length) return new THREE.Plane(new THREE.Vector3(1, 0, 0), -1e20);
+    const nx = -dy / length * sign, ny = dx / length * sign;
+    return new THREE.Plane(new THREE.Vector3(nx, ny, 0), -(nx * a.x + ny * a.y));
+  });
+}
+
 function clipPlanesFor(rect: UGUIRect, scale: number): THREE.Plane[] {
   const left = rect.x * scale;
   const right = (rect.x + rect.width) * scale;

@@ -150,6 +150,8 @@ export interface UGUIRenderNode {
    * 不影响 rect —— 对应 Unity 的 Transform.localScale。
    */
   scale?: UGUIVector2;
+  /** 围绕 pivot 顺时针旋转，单位为度。 */
+  rotation?: number;
   /** activeInHierarchy：后端无需再沿父链计算 */
   active: boolean;
   /** UGUIRoot 分配的渲染顺序（越大越靠上），后端直接用于排序 */
@@ -192,6 +194,8 @@ export interface UGUIRenderNode {
   effects?: UGUIEffectParams[];
   /** 祖先链上 RectMask2D 的裁剪交集；null/缺省 = 不裁剪 */
   clipRect?: UGUIRect | null;
+  /** 各级遮罩变换后的四角，按顺时针顺序排列，坐标为 Canvas 像素。 */
+  clipQuads?: UGUIVector2[][] | null;
   /**
    * 裁剪来源标识（参与裁剪的 Mask / RectMask2D 元素 id 组合）。
    *
@@ -228,6 +232,8 @@ export interface UGUIPropertyDiff {
   pivot?: UGUIVector2;
   /** localScale 变化（渲染端围绕 pivot 应用） */
   scale?: UGUIVector2;
+  /** 围绕 pivot 顺时针旋转，单位为度。 */
+  rotation?: number;
   active?: boolean;
   renderOrder?: number;
   color?: RGBA;
@@ -258,6 +264,8 @@ export interface UGUIPropertyDiff {
   effects?: UGUIEffectParams[];
   /** null = 清除裁剪 */
   clipRect?: UGUIRect | null;
+  /** 各级遮罩变换后的四角，按顺时针顺序排列，坐标为 Canvas 像素。 */
+  clipQuads?: UGUIVector2[][] | null;
   /** 裁剪来源变化（null = 不再裁剪）：后端据此选择/复用裁剪材质 */
   clipKey?: string | null;
 }
