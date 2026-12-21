@@ -225,24 +225,28 @@ describe('清单加载', () => {
   });
 });
 
+function stubAudioContext(): void {
+  class FakeAudioContext {
+    destination = {};
+    createGain() {
+      return { gain: { value: 1 }, connect() {}, disconnect() {} };
+    }
+    createBufferSource() {
+      return { playbackRate: { value: 1 }, connect() {}, disconnect() {}, start() {}, stop() {} };
+    }
+    async decodeAudioData() { return {}; }
+  }
+  vi.stubGlobal('AudioContext', FakeAudioContext);
+}
+
 describe('音频 URL 也走资源清单', () => {
   it('play() 用清单里的带 hash 地址', async () => {
     const created: string[] = [];
-    class FakeAudio {
-      loop = false;
-      volume = 1;
-      playbackRate = 1;
-      currentTime = 0;
-      constructor(src: string) {
-        created.push(src);
-      }
-      addEventListener(): void {}
-      play(): Promise<void> {
-        return Promise.resolve();
-      }
-      pause(): void {}
-    }
-    vi.stubGlobal('Audio', FakeAudio);
+    stubAudioContext();
+    installPlatform([], { loadArrayBuffer: async url => {
+      created.push(url);
+      return new ArrayBuffer(4);
+    } });
 
     setRemoteManifest({
       version: 1,
@@ -255,11 +259,9 @@ describe('音频 URL 也走资源清单', () => {
     const audio = new ThreeAudio('/assets');
     await audio.play('res://audio/laser.wav');
     expect(created).toEqual(['https://cdn.example.com/haots/audio/laser_412fbf77.wav']);
-
-    // 未命中清单 → 本地相对路径（行为与引入 hash 前一致）
     await audio.play('res://audio/other.wav');
     expect(created[1]).toBe('/assets/audio/other.wav');
-
+    audio.stopAll();
     vi.unstubAllGlobals();
   });
 });
@@ -267,28 +269,19 @@ describe('音频 URL 也走资源清单', () => {
 describe('启动顺序无关：异步入口自行确保清单就绪', () => {
   it('ThreeAudio.play 在清单未加载时会先读清单，再解析 hash 地址', async () => {
     const created: string[] = [];
-    class FakeAudio {
-      loop = false;
-      volume = 1;
-      playbackRate = 1;
-      currentTime = 0;
-      constructor(src: string) {
-        created.push(src);
-      }
-      addEventListener(): void {}
-      play(): Promise<void> {
-        return Promise.resolve();
-      }
-      pause(): void {}
-    }
-    vi.stubGlobal('Audio', FakeAudio);
-
-    // beforeEach 已清空内存清单：这里让平台「磁盘上」有 remote.json
-    installPlatform([], { loadText: async () => JSON.stringify(manifest) });
+    stubAudioContext();
+    installPlatform([], {
+      loadText: async () => JSON.stringify(manifest),
+      loadArrayBuffer: async url => {
+        created.push(url);
+        return new ArrayBuffer(4);
+      },
+    });
 
     const audio = new ThreeAudio('/assets');
     await audio.play('res://audio/bgm.wav');
     expect(created[0]).toBe('https://cdn.example.com/haots/audio/bgm_55556666.wav');
+    audio.stopAll();
     vi.unstubAllGlobals();
   });
 

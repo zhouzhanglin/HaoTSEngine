@@ -1,4 +1,4 @@
-<!-- haots-doc-version: 14 -->
+<!-- haots-doc-version: 15 -->
 # HaoTSGame
 
 跨平台 TypeScript 游戏框架。游戏逻辑依赖 `@haots/core`，通过平台入口创建引擎。支持 Web（Three.js）、微信小游戏和 HaoEngineCpp 原生端。HaoTS Studio 提供项目管理、资源编辑、预览与导出。
@@ -111,3 +111,10 @@ Desktop 导出 Web、微信、Native、iOS 和 Android 时，PNG 图片、HaoTS 
 支持 ASTC 的设备直接上传压缩数据。Web 和微信在设备不支持时通过 WebAssembly 解码为 RGBA8，Native 由 HaoEngineCpp 解码并上传。解码需要 CPU 时间和更多显存。ASTC 为有损压缩，细小文字和透明边缘应检查实际显示效果。glTF 外部 PNG 引用会转换为 ASTC。GLB 等模型内嵌纹理由模型加载器处理。
 
 项目的 `library/astc/` 按图片内容和编码配置缓存 ASTC。再次导出会复用缓存，图片或编码代码变化时自动生成新缓存。可以随时删除 `library/`，下次导出会重建。该目录不进入导出包，并由 Git 忽略。
+
+
+### 资源偏移加密
+
+Web、微信、Native、iOS 和 Android 导出资源时使用相同的 `HAORES01` 格式。源资源保持不变。原生端的 `game.js` 继续使用原有加密方式，Web 和微信脚本保持原有格式。
+
+Web 资源位于 `assets/haores01/`。微信使用 CDN 时，将相邻的 `<工程目录>-cdn/assets/` 内容上传到配置的资源基址，远程资源上传到配置的远程基址。旧项目先同步代码，再更新资源。更多部署说明见框架仓库的 `docs/native-script-encryption.md`。

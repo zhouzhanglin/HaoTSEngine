@@ -30,23 +30,39 @@ export async function loadGltfLoader(): Promise<typeof GLTFLoaderClass> {
   return loader;
 }
 
-/** Teach the web and WeChat glTF parser to load exported ASTC image URIs. */
+/** Resolve glTF sidecar paths using the same rules as Three.js LoaderUtils. */
+function resolveGltfUri(uri: string, base: string): string {
+  if (/^(https?:)?\/\//i.test(uri) || /^(data:|blob:)/i.test(uri)) return uri;
+  if (/^https?:\/\//i.test(base) && uri.startsWith('/')) {
+    return base.replace(/(^https?:\/\/[^/]+).*/i, '$1') + uri;
+  }
+  return base + uri;
+}
+
+/** Route external glTF buffers and images through the active resource loader. */
 export function configureAstcGltfLoader(loader: InstanceType<typeof GLTFLoaderClass>): void {
   // The native loader implements ASTC directly and has no register method.
   if (typeof loader.register !== 'function') return;
-  loader.register((parser) => ({
-    name: 'HAOTS_astc',
-    loadTexture(index: number) {
-      const textureDef = parser.json.textures?.[index];
-      const sourceIndex = textureDef?.source;
-      const image = parser.json.images?.[sourceIndex];
-      if (typeof image?.uri !== 'string' || !/\.astc(?:[?#].*)?$/i.test(image.uri)) return null;
-      const adapter = {
-        load(url: string, onLoad: (texture: Texture) => void, _progress: unknown, onError: (error: unknown) => void) {
-          void loadTextureFromUrl(url).then(onLoad, onError);
-        },
-      };
-      return parser.loadTextureImage(index, sourceIndex, adapter as unknown as Loader);
-    },
-  }));
+  loader.register((parser) => {
+    const originalLoadBuffer = parser.loadBuffer.bind(parser);
+    parser.loadBuffer = (index: number) => {
+      const uri = parser.json.buffers?.[index]?.uri;
+      if (typeof uri !== 'string' || /^(data:|blob:)/i.test(uri)) return originalLoadBuffer(index);
+      return getThreePlatform().loadArrayBuffer(resolveGltfUri(uri, parser.options.path));
+    };
+    return {
+      name: 'HAOTS_resources',
+      loadTexture(index: number) {
+        const sourceIndex = parser.json.textures?.[index]?.source;
+        const image = parser.json.images?.[sourceIndex];
+        if (typeof image?.uri !== 'string' || /^(data:|blob:)/i.test(image.uri)) return null;
+        const adapter = {
+          load(url: string, onLoad: (texture: Texture) => void, _progress: unknown, onError: (error: unknown) => void) {
+            void loadTextureFromUrl(url).then(onLoad, onError);
+          },
+        };
+        return parser.loadTextureImage(index, sourceIndex, adapter as unknown as Loader);
+      },
+    };
+  });
 }

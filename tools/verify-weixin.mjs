@@ -40,6 +40,7 @@ import {
   remoteBase,
   resolveAssetUrl,
   setRemoteBaseOverride,
+  setRemoteManifest,
 } from '@haots/backend-three/remote';
 import { WeixinStorage } from '@haots/backend-weixin';
 import { WeixinInput } from '@haots/backend-weixin';
@@ -162,6 +163,57 @@ async function main() {
   const image = await getThreePlatform().loadImage('assets/ui/x.png');
   assert.equal(image.width, 4, 'loadImage 应走 wx.createImage');
 
+  // ---- 资源偏移格式：文字、二进制、图片与音频临时文件 ----
+  const vector = '48414f5245533031785634122084611b84d976bf833885429d15b4b0194bd27ad55f6b8ec5a768c92ce59683d9';
+  const makeEncrypted = () => Uint8Array.from(vector.match(/../g).map(x => parseInt(x, 16))).buffer;
+  g.__HAOTS_OFFSET_RESOURCES__ = true;
+  installWeixinPlatform();
+  setRemoteManifest(remoteManifest);
+  const remoteUrl = resolveAssetUrl('res://audio/b.wav');
+  const originalDownload = harness.files.get('wxfile://tmp_remote');
+  harness.files.set('wxfile://tmp_remote', makeEncrypted());
+  const downloadCount = harness.downloadCalls();
+  assert.deepEqual(await preloadRemoteTags(['ui']), { total: 2, loaded: 2, failed: 0 });
+  assert.equal(harness.tempFiles.size, 0, '预下载不生成解密文件');
+  const firstBuffer = await getThreePlatform().loadArrayBuffer(remoteUrl);
+  const secondBuffer = await getThreePlatform().loadArrayBuffer(remoteUrl);
+  assert.notEqual(firstBuffer, secondBuffer, '远程解密缓冲区不由平台长期持有');
+  assert.equal(new TextDecoder().decode(secondBuffer), 'HaoTS resource vector 0123456789!');
+  assert.equal(harness.downloadCalls(), downloadCount + 2, '预下载文件应被后续读取复用');
+  harness.files.set('wxfile://tmp_remote', originalDownload);
+  harness.files.set('assets/test.txt', makeEncrypted());
+  harness.files.set('assets/test.png', makeEncrypted());
+  harness.files.set('assets/test.wav', makeEncrypted());
+  assert.equal(await getThreePlatform().loadText('assets/test.txt'), 'HaoTS resource vector 0123456789!');
+  const decoded = await getThreePlatform().loadArrayBuffer('assets/test.txt');
+  assert.equal(new TextDecoder().decode(decoded), 'HaoTS resource vector 0123456789!');
+  assert.equal(harness.tempFiles.size, 0, '普通二进制只在内存解码，不写临时文件');
+  const encryptedImage = await getThreePlatform().loadImage('assets/test.png');
+  assert.ok(encryptedImage.currentSrc.startsWith('/wxfs/haots-resource-'));
+  assert.equal(harness.tempFiles.size, 1, '只有 wx.createImage 所需的图片写入一个临时文件');
+  const [imageA, imageB] = await Promise.all([
+    getThreePlatform().loadImage('assets/test.png'),
+    getThreePlatform().loadImage('assets/test.png'),
+  ]);
+  assert.equal(imageA, imageB, '并发图片加载应合并');
+  assert.notEqual(imageA, encryptedImage, '已完成的图片不由平台长期持有');
+  assert.equal(imageA.currentSrc, encryptedImage.currentSrc, '图片重新加载复用解密文件');
+  const encryptedAudio = new WeixinAudio('assets');
+  const audioHandle = await encryptedAudio.play('res://test.wav');
+  const firstAudioFile = harness.audios.at(-1).src;
+  assert.ok(audioHandle > 0);
+  assert.ok(firstAudioFile.startsWith('/wxfs/haots-resource-'));
+  const repeatedAudioHandle = await encryptedAudio.play('res://test.wav');
+  assert.ok(repeatedAudioHandle > 0);
+  assert.equal(harness.audios.at(-1).src, firstAudioFile, '重复音效复用解密文件');
+  assert.equal(harness.tempFiles.size, 2, '重复播放不应重复写音频文件');
+  encryptedAudio.stop(audioHandle);
+  encryptedAudio.stop(repeatedAudioHandle);
+  clearAssetCache();
+  assert.equal(harness.tempFiles.size, 0, '清理资源缓存时删除本次会话的解密文件');
+  g.__HAOTS_OFFSET_RESOURCES__ = false;
+  installWeixinPlatform();
+
   // ---- 浏览器全局（Hao2D 运行库依赖）----
   assert.equal(typeof g.Image, 'function', 'Hao2D 用 typeof Image 判断能否解码图集页');
   assert.equal(typeof g.Blob, 'function');
@@ -277,7 +329,7 @@ async function main() {
   physics.dispose();
 
   console.log(
-    '[verify-weixin] 全部通过：平台 / 存储 / 输入 / 音频 / WXWebAssembly / 物理懒加载 / 浏览器全局 / 分包时序 / Hao2D 图集页 / loading 进度 / retina 默认值 / 远程资源 / 按需模块',
+    '[verify-weixin] 全部通过：平台 / 存储 / 输入 / 音频 / WXWebAssembly / 物理懒加载 / 浏览器全局 / 分包时序 / Hao2D 图集页 / loading 进度 / retina 默认值 / 远程资源 / 加密音频缓存 / 按需模块',
   );
 }
 
@@ -376,11 +428,13 @@ const wx = {
         if (files.has(path)) success();
         else fail();
       },
-      writeFileSync(filePath) {
+      writeFileSync(filePath, data) {
         tempFiles.add(filePath);
+        files.set(filePath, data);
       },
       unlinkSync(filePath) {
         tempFiles.delete(filePath);
+        files.delete(filePath);
       },
       readFileSync(filePath, encoding) {
         // 包内 config.json：用于验证「免重建调参」

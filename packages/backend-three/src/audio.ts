@@ -1,5 +1,6 @@
 import { assertResPath, type IAudio, type PlayOptions } from '@haots/core';
 import { loadRemoteManifest, resolveAssetUrl } from './remote';
+import { getThreePlatform } from './platform';
 
 interface Voice {
   source: AudioBufferSourceNode;
@@ -42,10 +43,7 @@ export class ThreeAudio implements IAudio {
       const url = resolveAssetUrl(`res://${assertResPath(path)}`, this.baseUrl);
       let pending = this.buffers.get(url);
       if (!pending) {
-        pending = fetch(url).then(response => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          return response.arrayBuffer();
-        }).then(bytes => context.decodeAudioData(bytes));
+        pending = getThreePlatform().loadArrayBuffer(url).then(bytes => context.decodeAudioData(bytes));
         this.buffers.set(url, pending);
         const current = pending;
         void pending.catch(() => { if (this.buffers.get(url) === current) this.buffers.delete(url); });

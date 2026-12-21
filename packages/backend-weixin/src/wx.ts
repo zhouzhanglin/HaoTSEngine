@@ -53,6 +53,13 @@ export interface WxFileSystemManagerLike {
     fail?: (error: { errMsg?: string }) => void;
   }): void;
   access?(options: { path: string; success?: () => void; fail?: (error?: unknown) => void }): void;
+  writeFile?(options: {
+    filePath: string;
+    data: ArrayBuffer;
+    success?: () => void;
+    fail?: (error: { errMsg?: string }) => void;
+  }): void;
+  readdirSync?(directory: string): string[];
   /** Hao2D 图集页走「字节 → 临时文件 → createImage」时用（同步，createObjectURL 必须同步返回） */
   writeFileSync?(filePath: string, data: string | ArrayBuffer, encoding?: string): void;
   unlinkSync?(filePath: string): void;

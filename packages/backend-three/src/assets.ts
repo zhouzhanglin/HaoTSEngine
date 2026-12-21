@@ -5,7 +5,7 @@ import {
   type AssetUnloadReport,
   type IAssetManager,
 } from '@haots/core';
-import { loadGltfLoader } from './gltf';
+import { configureAstcGltfLoader, loadGltfLoader } from './gltf';
 import { getThreePlatform, loadTextureFromUrl } from './platform';
 import {
   isManifestPersistentAsset,
@@ -216,7 +216,9 @@ export class ThreeAssets implements IAssetManager {
     const entry = await this.getOrLoad('model', path, async (res) => {
       const GLTFLoader = await loadGltfLoader();
       const buffer = await getThreePlatform().loadArrayBuffer(this.url(res));
-      const gltf = await new GLTFLoader().parseAsync(buffer, this.baseOf(res));
+      const loader = new GLTFLoader();
+      configureAstcGltfLoader(loader);
+      const gltf = await loader.parseAsync(buffer, this.baseOf(res));
       return {
         native: gltf.scene,
         disposeNative: () => {

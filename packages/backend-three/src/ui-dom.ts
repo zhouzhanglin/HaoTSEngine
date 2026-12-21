@@ -1,5 +1,6 @@
 import type { IUIRenderer, UINode, UINodeType, UIStyle } from '@haots/core';
-import { DEFAULT_FONT_FAMILY, loadDomImageUrl } from './platform';
+import { DEFAULT_FONT_FAMILY, getThreePlatform, loadDomImageUrl } from './platform';
+import { offsetResourcesEnabled } from './resource-offset';
 import { assetFontUrl, assetMetaUrl, loadRemoteManifest, resolveAssetUrl } from './remote';
 
 /** UIStyle 的键 → 实际写入的 CSS 属性（用于样式变更时清理旧值） */
@@ -66,6 +67,7 @@ const KEY_TO_CSS: Record<string, string[]> = {
 export const HAOTS_FONT_FAMILY = DEFAULT_FONT_FAMILY;
 
 let fontFacesInjected = false;
+let fontFacesReady: Promise<unknown> | null = null;
 
 /** assets/slices.json 的一条记录；四边数值统一是原图像素（% 已在资产管线里换算） */
 interface UISlice {
@@ -138,6 +140,23 @@ export function ensureFontFaces(): void {
 
   const regularFont = assetFontUrl('regular');
   const boldFont = assetFontUrl('bold');
+  if (offsetResourcesEnabled()) {
+    fontFacesReady = Promise.allSettled(
+      [[regularFont, '400'], [boldFont, '700']].map(async ([url, weight]) => {
+        const bytes = await getThreePlatform().loadArrayBuffer(url);
+        if (typeof FontFace !== 'undefined' && document.fonts) {
+          const face = new FontFace('HaoTS Sans', bytes, { style: 'normal', weight });
+          document.fonts.add(await face.load());
+        } else {
+          const fontUrl = URL.createObjectURL(new Blob([bytes], { type: 'font/otf' }));
+          const style = document.createElement('style');
+          style.textContent = `@font-face { font-family: 'HaoTS Sans'; font-style: normal; font-weight: ${weight}; src: url('${fontUrl}') format('opentype'); }`;
+          document.head.appendChild(style);
+        }
+      }),
+    );
+    return;
+  }
   const style = document.createElement('style');
   style.setAttribute('data-haots-fonts', '1');
   style.textContent = `
@@ -172,16 +191,16 @@ export function loadHaoTSFonts(onReady: () => void): void {
     onReady();
   };
   if (typeof document === 'undefined' || !document.fonts) {
-    fire();
+    if (fontFacesReady) void fontFacesReady.then(fire);
+    else fire();
     return;
   }
   // 400/700 两档都要拉起；weights 不显式 load 的话浏览器按需懒加载，首帧必回退
-  Promise.all([
+  const loadFonts = () => Promise.all([
     document.fonts.load("400 16px 'HaoTS Sans'"),
     document.fonts.load("700 16px 'HaoTS Sans'"),
-  ])
-    .then(fire)
-    .catch(fire);
+  ]);
+  (fontFacesReady ? fontFacesReady.then(loadFonts) : loadFonts()).then(fire).catch(fire);
 }
 
 /**
@@ -274,8 +293,8 @@ export class DomUIRenderer implements IUIRenderer {
       return;
     }
 
-    fetch(assetMetaUrl('slices'))
-      .then((response) => (response.ok ? (response.json() as Promise<SliceTable>) : null))
+    getThreePlatform().loadText(assetMetaUrl('slices'))
+      .then((text) => JSON.parse(text) as SliceTable)
       .then((table) => {
         for (const entry of table?.slices ?? []) {
           if (!entry?.path) continue;
@@ -309,8 +328,8 @@ export class DomUIRenderer implements IUIRenderer {
     // 渲染器构造函数里就会跑这段，必须等清单就绪（读不到时降级为「按原名」）
     void loadRemoteManifest()
       .catch(() => null)
-      .then(() => fetch(assetMetaUrl('atlas')))
-      .then((response) => (response.ok ? (response.json() as Promise<AtlasTable>) : null))
+      .then(() => getThreePlatform().loadText(assetMetaUrl('atlas')))
+      .then((text) => JSON.parse(text) as AtlasTable)
       .then((table) => {
         for (const atlas of table?.atlases ?? []) {
           if (!atlas?.name || !atlas.image) continue;

@@ -12,7 +12,8 @@
     "./assets": "./src/assets.ts",
     "./asset-readiness": "./src/asset-readiness.ts",
     "./sprite-atlas": "./src/sprite-atlas.ts",
-    "./remote": "./src/remote.ts"
+    "./remote": "./src/remote.ts",
+    "./resource-offset": "./src/resource-offset.ts"
   },
   "types": "./src/index.ts",
   "dependencies": {

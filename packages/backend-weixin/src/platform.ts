@@ -8,6 +8,7 @@ import {
   type ThreePlatform,
 } from '@haots/backend-three/platform';
 import { setRemoteBaseOverride } from '@haots/backend-three/remote';
+import { decodeOffsetResource, decodeResourceText, isOffsetResource, offsetResourcesEnabled } from '@haots/backend-three/resource-offset';
 import { getWeixinRuntimeConfig, setWeixinRuntimeConfig } from './config';
 import { loadSubpackage } from './wasm';
 import { installWebGlobals } from './web-globals';
@@ -168,17 +169,39 @@ const promiseCache = new Map<string, Promise<unknown>>();
 function memo<T>(key: string, load: () => Promise<T>): Promise<T> {
   const hit = promiseCache.get(key);
   if (hit) return hit as Promise<T>;
-  const pending = load().catch((error) => {
-    promiseCache.delete(key);
+  const pending: Promise<T> = load().catch((error) => {
+    if (promiseCache.get(key) === pending) promiseCache.delete(key);
     throw error;
   });
   promiseCache.set(key, pending);
   return pending;
 }
 
+// Share concurrent loads without retaining decoded data after completion.
+function memoInFlight<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = promiseCache.get(key);
+  if (hit) return hit as Promise<T>;
+  const pending: Promise<T> = load().finally(() => {
+    if (promiseCache.get(key) === pending) promiseCache.delete(key);
+  });
+  promiseCache.set(key, pending);
+  return pending;
+}
+
 /** 清掉进程内缓存（同一 URL 的资源更新后想立刻生效时用） */
+const resourceTempFiles = new Set<string>();
+let resourceTempSequence = 0;
+let resourceCacheGeneration = 0;
+let resourceTempDirectoryChecked = false;
+
 export function clearAssetCache(): void {
+  resourceCacheGeneration++;
   promiseCache.clear();
+  const fs = getWx().getFileSystemManager?.();
+  for (const file of resourceTempFiles) {
+    try { fs?.unlinkSync?.(file); } catch { /* Already removed by the host. */ }
+  }
+  resourceTempFiles.clear();
 }
 
 function downloadToFile(url: string): Promise<string> {
@@ -202,33 +225,105 @@ function downloadToFile(url: string): Promise<string> {
   });
 }
 
+// Keep the host's downloaded path, so large decoded buffers can be collected.
+function resourcePath(url: string): Promise<string> {
+  return isRemoteUrl(url) ? memo(`download:${url}`, () => downloadToFile(url)) : Promise.resolve(url);
+}
+
+async function readResourceFile(url: string): Promise<{ file: string; bytes: ArrayBuffer }> {
+  const remote = isRemoteUrl(url);
+  const file = await resourcePath(url);
+  try {
+    return { file, bytes: await readLocalFile(file) as ArrayBuffer };
+  } catch (error) {
+    if (remote) promiseCache.delete(`download:${url}`);
+    throw error;
+  }
+}
+
+async function readResourceBytes(url: string): Promise<ArrayBuffer> {
+  return (await readResourceFile(url)).bytes;
+}
+
+/**
+ * Resolve encrypted resources to a WeChat-readable path only for APIs that
+ * require src (Image and InnerAudioContext). ASTC and binary/text consumers
+ * use loadArrayBuffer/loadText and remain in memory.
+ */
+export function loadWeixinResourceFile(url: string): Promise<string> {
+  if (!offsetResourcesEnabled() || /^(data:|blob:)/i.test(url)) return Promise.resolve(url);
+  const generation = resourceCacheGeneration;
+  return memo(`resource-file:${url}`, async () => {
+    const { file, bytes } = await readResourceFile(url);
+    if (!isOffsetResource(bytes)) return file;
+    const fs = getWx().getFileSystemManager?.();
+    const directory = getWx().env?.USER_DATA_PATH;
+    if ((!fs?.writeFile && !fs?.writeFileSync) || !directory) throw new Error('[HaoTSGame] 无法写入解码资源临时文件');
+    if (!resourceTempDirectoryChecked) {
+      resourceTempDirectoryChecked = true;
+      // Remove files left by a previous process after an abrupt shutdown.
+      try {
+        for (const name of fs.readdirSync?.(directory) ?? []) {
+          if (/^haots-resource-\d+-\d+\.[a-z0-9]+$/i.test(name)) {
+            try { fs.unlinkSync?.(`${directory}/${name}`); } catch { /* Already removed. */ }
+          }
+        }
+      } catch { /* Directory listing may be unavailable on older hosts. */ }
+    }
+    const extension = /\.([a-z0-9]{1,12})(?:[?#].*)?$/i.exec(url)?.[1] ?? 'bin';
+    const target = `${directory}/haots-resource-${Date.now()}-${resourceTempSequence++}.${extension}`;
+    const decoded = decodeOffsetResource(bytes);
+    if (fs.writeFile) {
+      await new Promise<void>((resolve, reject) => {
+        fs.writeFile!({ filePath: target, data: decoded, success: resolve,
+          fail: error => reject(new Error(`[HaoTSGame] 写入资源失败 ${url}: ${error?.errMsg ?? error}`)) });
+      });
+    } else {
+      fs.writeFileSync!(target, decoded);
+    }
+    if (generation !== resourceCacheGeneration) {
+      try { fs.unlinkSync?.(target); } catch { /* Already removed. */ }
+      throw new Error('[HaoTSGame] 资源缓存已清理');
+    }
+    resourceTempFiles.add(target);
+    return target;
+  });
+}
+
 function createWeixinPlatform(): ThreePlatform {
   return {
     createCanvas: createOffscreen2dCanvas,
 
     loadImage: (url: string): Promise<HTMLImageElement> =>
-      memo(`image:${url}`, async () => {
+      memoInFlight(`image:${url}`, async () => {
         // 包内图片同样要等资产分包下载完（Hao2D 视图可能在 boot() 之前就创建）
         if (!isRemoteUrl(url)) await ensureAssetSubpackage();
+        const source = await loadWeixinResourceFile(url);
         return new Promise<HTMLImageElement>((resolve, reject) => {
           const image = getWx().createImage();
           image.onload = () => resolve(image as unknown as HTMLImageElement);
           image.onerror = () =>
             reject(new Error(`[HaoTSGame] 图片加载失败: ${url}（CDN 模式检查资源域名与路径）`));
-          image.src = url;
+          image.src = source;
         });
       }),
 
-    loadArrayBuffer: (url: string): Promise<ArrayBuffer> => {
-      if (!isRemoteUrl(url)) return readLocalFile(url) as Promise<ArrayBuffer>;
-      // CDN：downloadFile（需在小游戏后台配置 downloadFile 合法域名）→ 临时文件 → 读二进制
-      return memo(`binary:${url}`, async () => {
-        const tempFilePath = await downloadToFile(url);
-        return (await readLocalFile(tempFilePath)) as ArrayBuffer;
-      });
+    loadArrayBuffer: async (url: string): Promise<ArrayBuffer> => {
+      return decodeOffsetResource(await readResourceBytes(url));
     },
 
+    // In encrypted exports, prefetch the file only. Decode when the resource is used.
+    ...(offsetResourcesEnabled() ? {
+      preloadResource: async (url: string): Promise<void> => {
+        if (isRemoteUrl(url)) await resourcePath(url);
+        else await readLocalFile(url);
+      },
+    } : {}),
+
     loadText: (url: string): Promise<string> => {
+      if (offsetResourcesEnabled()) {
+        return memoInFlight(`text:${url}`, async () => decodeResourceText(await readResourceBytes(url)));
+      }
       if (!isRemoteUrl(url)) return readLocalFile(url, 'utf8') as Promise<string>;
       return memo(`text:${url}`, async () => {
         // 远程 JSON / 文本走 wx.request（需配置 request 合法域名；downloadFile 多一次 IO）

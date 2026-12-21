@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { trackRenderAsset } from './asset-readiness';
 import { astcUrlForImage } from './remote';
 import { decodeAstcRgba } from './astc-decode';
+import { decodeOffsetResource, decodeResourceText, isOffsetResource, offsetResourcesEnabled } from './resource-offset';
 
 /**
  * 平台接缝（platform seam）。
@@ -44,6 +45,8 @@ export interface ThreePlatform {
   loadAstcTexture?(url: string): THREE.Texture;
   loadArrayBuffer(url: string): Promise<ArrayBuffer>;
   loadText(url: string): Promise<string>;
+  /** Optional host cache warmup without retaining decoded resource data. */
+  preloadResource?(url: string): Promise<void>;
   /** 资源是否存在（不传则退化为「试着读一次」） */
   exists?(url: string): Promise<boolean>;
   /** 设备像素比（**不做上限钳制**，调用方各自决定 1.25 / 2 / 3） */
@@ -91,27 +94,46 @@ export function getBinaryUrl(bytes: unknown): string | null {
   return binaryUrls.get(bytes as object) ?? null;
 }
 
+function imageMime(url: string): string {
+  const extension = /\.([a-z0-9]+)(?:[?#].*)?$/i.exec(url)?.[1].toLowerCase();
+  return ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', svg: 'image/svg+xml', bmp: 'image/bmp', ico: 'image/x-icon' } as Record<string, string>)[extension ?? ''] ?? 'image/png';
+}
+
+async function browserImageUrl(url: string): Promise<{ url: string; revoke: boolean }> {
+  if (!offsetResourcesEnabled() || /^(data:|blob:)/i.test(url)) return { url, revoke: false };
+  // Ordinary cross-origin images can still be displayed without CORS.
+  let response: Response;
+  try { response = await fetch(url); } catch { return { url, revoke: false }; }
+  if (!response.ok) return { url, revoke: false };
+  const bytes = await response.arrayBuffer();
+  if (!isOffsetResource(bytes)) return { url, revoke: false };
+  return { url: URL.createObjectURL(new Blob([decodeOffsetResource(bytes)], { type: imageMime(url) })), revoke: true };
+}
+
 const domPlatform: ThreePlatform = {
   createCanvas: (): HTMLCanvasElement => document.createElement('canvas'),
 
-  loadImage: (url: string): Promise<HTMLImageElement> =>
-    new Promise((resolve, reject) => {
+  loadImage: async (url: string): Promise<HTMLImageElement> => {
+    const source = await browserImageUrl(url);
+    return new Promise((resolve, reject) => {
       const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error(`[HaoTSGame] 图片加载失败: ${url}`));
-      image.src = url;
-    }),
+      const cleanup = () => { if (source.revoke) URL.revokeObjectURL(source.url); };
+      image.onload = () => { cleanup(); resolve(image); };
+      image.onerror = () => { cleanup(); reject(new Error(`[HaoTSGame] 图片加载失败: ${url}`)); };
+      image.src = source.url;
+    });
+  },
 
   loadArrayBuffer: async (url: string): Promise<ArrayBuffer> => {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`[HaoTSGame] 资源加载失败 ${response.status}: ${url}`);
-    return response.arrayBuffer();
+    return decodeOffsetResource(await response.arrayBuffer());
   },
 
   loadText: async (url: string): Promise<string> => {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`[HaoTSGame] 资源加载失败 ${response.status}: ${url}`);
-    return response.text();
+    return decodeResourceText(await response.arrayBuffer());
   },
 
   exists: async (url: string): Promise<boolean> => {
@@ -244,7 +266,19 @@ const domImageUrls = new Map<string, Promise<string>>();
 /** Produce a browser image URL for DOM UI, which cannot display ASTC directly. */
 export function loadDomImageUrl(url: string): Promise<string> {
   const variant = astcUrlForImage(url);
-  if (!variant) return Promise.resolve(url);
+  if (!variant) {
+    if (activePlatform !== domPlatform || !offsetResourcesEnabled()) return Promise.resolve(url);
+    let pending = domImageUrls.get(url);
+    if (!pending) {
+      // DOM elements can reuse the object URL for their lifetime.
+      pending = browserImageUrl(url).then(source => source.url).catch(error => {
+        domImageUrls.delete(url);
+        throw error;
+      });
+      domImageUrls.set(url, pending);
+    }
+    return pending;
+  }
   let pending = domImageUrls.get(variant);
   if (!pending) {
     pending = (async () => {
@@ -262,9 +296,10 @@ export function loadDomImageUrl(url: string): Promise<string> {
       }
       context.putImageData(image, 0, 0);
       return canvas.toDataURL('image/png');
-    })().catch((error) => {
+    })().catch(async (error) => {
       domImageUrls.delete(variant);
       if (isAstcUrl(url)) throw error;
+      if (activePlatform === domPlatform) return (await browserImageUrl(url)).url;
       return url;
     });
     domImageUrls.set(variant, pending);

@@ -307,7 +307,11 @@ export function remoteEntriesByTags(tags: readonly string[]): RemoteEntry[] {
 async function preloadOne(entry: RemoteEntry): Promise<void> {
   const platform = getThreePlatform();
   const url = remoteUrlOf(entry);
-  // 平台层自带 memo（同 URL 只下载一次），这里只管按 kind 选通道
+  // Hosts may warm their file cache without keeping decoded images or buffers.
+  if (platform.preloadResource) {
+    await platform.preloadResource(url);
+    return;
+  }
   if (entry.kind === 'image' || entry.kind === 'atlas') {
     await platform.loadImage(url);
     return;
@@ -323,7 +327,8 @@ async function preloadOne(entry: RemoteEntry): Promise<void> {
  * 按 tag 预加载（多 tag 取并集）。
  *
  * - 失败不抛错：返回统计，游戏可据此决定是否继续（下载失败时正式加载还会再试一次）；
- * - 复用平台层 memo：预加载过的资源正式使用时不会重复下载；
+ * - 复用平台层缓存：预加载过的资源正式使用时不会重复下载；
+ *   微信加密导出只预下载文件，首次使用时再解密和创建图片或音频；
  * - 并发默认 4，避免小游戏 `wx.downloadFile` 一次打满。
  */
 export async function preloadRemoteTags(

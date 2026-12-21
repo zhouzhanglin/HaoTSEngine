@@ -24,7 +24,7 @@ import { WeixinInput } from './input';
 import { WeixinLoadingScreen, type WeixinLoadingOptions } from './loading';
 import { WeixinStorage } from './storage';
 import { createWeixinPhysics, type WeixinPhysicsOptions, type WeixinRapierModule } from './physics';
-import { ensureAssetSubpackage, getScreenCanvas, installWeixinPlatform, onAssetProgress } from './platform';
+import { clearAssetCache, ensureAssetSubpackage, getScreenCanvas, installWeixinPlatform, onAssetProgress } from './platform';
 import { cancelFrame, requestFrame } from './timing';
 import { getWx, hasWx } from './wx';
 
@@ -420,6 +420,8 @@ export function createWeixinEngine(options: WeixinEngineOptions = {}): WeixinEng
       running = false;
       cancelFrame(rafId);
       stopAssetProgress();
+      audio.stopAll();
+      clearAssetCache();
       loading?.done();
       getWx().offWindowResize?.(onWindowResize);
       getWx().offHide?.(onHide);

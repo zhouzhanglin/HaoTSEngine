@@ -1,6 +1,7 @@
 import { assertResPath, type IAudio, type PlayOptions } from '@haots/core';
 import { loadRemoteManifest, resolveAssetUrl } from '@haots/backend-three/remote';
 import { getWx, type WxInnerAudioLike } from './wx';
+import { loadWeixinResourceFile } from './platform';
 
 function assetBase(): string {
   return (globalThis as { __HAOTS_ASSET_BASE__?: string }).__HAOTS_ASSET_BASE__ ?? 'assets';
@@ -32,6 +33,14 @@ export class WeixinAudio implements IAudio {
     const generation = this.generation;
     await loadRemoteManifest();
     if (generation !== this.generation) return -1;
+    let source: string;
+    try {
+      source = await loadWeixinResourceFile(this.url(path));
+    } catch (error) {
+      console.warn(`[HaoTSGame] 音频资源加载失败: ${path}`, error);
+      return -1;
+    }
+    if (generation !== this.generation) return -1;
     if (this.clips.size >= 8) {
       const victim = [...this.clips.keys()].find(handle => !this.loops.has(handle));
       if (victim === undefined) return -1;
@@ -39,7 +48,7 @@ export class WeixinAudio implements IAudio {
     }
     const wx = getWx();
     const context = wx.createInnerAudioContext();
-    context.src = this.url(path);
+    context.src = source;
     context.loop = options.loop ?? false;
     context.volume = (options.volume ?? 1) * this.masterVolume;
     if (options.rate !== undefined && typeof context.playbackRate === 'number') context.playbackRate = options.rate;

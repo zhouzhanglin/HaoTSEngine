@@ -29,6 +29,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFrameworkResolvePlugin } from './lib/esbuild-framework.mjs';
 import { detectOptionalFeatures } from './lib/detect-physics.mjs';
+import { encryptResourceTree } from './lib/resource-offset-encryption.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /**
@@ -396,7 +397,7 @@ async function buildMain() {
           physicsSubpackage: withPhysics ? 'physics' : undefined,
           physicsEntry: withPhysics ? 'physics/rapier.js' : undefined,
           libsSubpackage: withLibs ? 'libs' : undefined,
-        })};${REQUIRE_BOOTSTRAP}`,
+        })};globalThis.__HAOTS_OFFSET_RESOURCES__=true;${REQUIRE_BOOTSTRAP}`,
     },
     metafile: true,
   });
@@ -562,6 +563,7 @@ async function copyRemoteAssets() {
   if (!existsSync(source)) return;
 
   await copyTree(source, target);
+  await encryptResourceTree(target);
   const count = await countFiles(target);
   const size = await sizeOf(target);
   console.log(
@@ -617,6 +619,7 @@ async function copyAssets() {
     return 0;
   }
   await copyTree(source, target, withFonts ? new Set() : new Set(['fonts']));
+  await encryptResourceTree(target);
   await writeSubpackageEntry('assets');
   const size = await sizeOf(target);
   console.log(
@@ -624,6 +627,25 @@ async function copyAssets() {
       `${withFonts ? '，含项目字体' : '，已剔除 fonts/（微信端用系统字体）'}）`,
   );
   return size;
+}
+
+// CDN assets are outside the WeChat project so they never enter the code package.
+async function copyCdnAssets() {
+  if (!remoteAssetBase || args.includes('--no-assets')) return;
+  const target = path.join(outDir + '-cdn', 'assets');
+  await rm(target, { recursive: true, force: true });
+  const source = path.join(publicDir, 'assets');
+  if (!existsSync(source)) return;
+  await copyTree(source, target, withFonts ? new Set() : new Set(['fonts']));
+  await encryptResourceTree(target);
+  console.log(`[weixin] 请将 ${target} 的内容上传至 ${remoteAssetBase}`);
+}
+
+async function requireOffsetBundle() {
+  const bundle = existsSync(path.join(outDir, 'bundle/main.js')) ? 'bundle/main.js' : 'game.js';
+  if (!(await readFile(path.join(outDir, bundle), 'utf8')).includes('__HAOTS_OFFSET_RESOURCES__')) {
+    throw new Error('[weixin] 现有代码包不支持资源偏移格式，请先同步代码或完整导出');
+  }
 }
 
 async function writeGameJson() {
@@ -680,8 +702,10 @@ async function main() {
     if (!hasBundle) {
       throw new Error(`[weixin] ${outDir} 里还没有微信工程：请先做一次完整导出，再用「仅更新资源」`);
     }
+    await requireOffsetBundle();
     const startedAt = Date.now();
     if (withAssets) await copyAssets();
+    await copyCdnAssets();
     await copyRemoteAssets();
     console.log(
       `[weixin] 资源更新完成 → ${outDir}` +
@@ -718,6 +742,7 @@ async function main() {
   await buildMain();
   if (withPhysics) await buildPhysics();
   if (withAssets) await copyAssets();
+  await copyCdnAssets();
   await copyRemoteAssets();
   if (withLibs) await buildLibs();
   await writeGameJson();

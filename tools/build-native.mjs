@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFrameworkResolvePlugin } from './lib/esbuild-framework.mjs';
 import { encryptNativeScript } from './lib/native-script-encryption.mjs';
+import { encryptResourceTree } from './lib/resource-offset-encryption.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -203,6 +204,8 @@ if (!codeOnly) {
     await mkdir(dstAssets, { recursive: true });
     await cp(frameworkFonts, dstFonts, { recursive: true });
   }
+  await encryptResourceTree(dstAssets);
+  await encryptResourceTree(dstRemote);
 }
 
 if (existsSync(outJs)) {

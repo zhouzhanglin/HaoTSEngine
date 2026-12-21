@@ -1,6 +1,6 @@
 {
   "name": "haotsgame",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "type": "module",
   "description": "HaoTSGame - 跨平台 TypeScript 游戏框架",
@@ -17,7 +17,7 @@
     "build:native": "node tools/build-native.mjs",
     "verify:weixin": "node tools/verify-weixin.mjs",
     "test": "npm run test --workspaces --if-present",
-    "test:tools": "node --test tools/asset-pipeline/remote.test.mjs tools/asset-pipeline/astc.test.mjs",
+    "test:tools": "node --test tools/asset-pipeline/remote.test.mjs tools/asset-pipeline/astc.test.mjs tools/lib/resource-offset-encryption.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "assets": "node tools/asset-pipeline/pipeline.mjs",

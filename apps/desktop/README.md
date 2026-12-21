@@ -1,4 +1,4 @@
-<!-- haots-doc-version: 14 -->
+<!-- haots-doc-version: 15 -->
 # HaoTS Studio
 
 桌面窗口使用 Rust / Tauri 和系统 WebView。项目服务由本地 Node 进程执行框架构建工具，安装包内置对应平台的 Node 运行时。
@@ -29,3 +29,10 @@ Studio 同步带模板标记的项目文档时会升级旧版本。没有模板�
 项目的 `library/astc/` 按图片内容和编码配置缓存 ASTC。再次导出会复用缓存，图片或编码代码变化时自动生成新缓存。可以随时删除 `library/`，下次导出会重建。该目录不进入导出包，并由 Git 忽略。
 
 新项目可使用普通 UGUI 节点的 `transform.localRotation` 和 `rotateTo`。原生模板包含多层旋转遮罩裁剪支持。
+
+
+### 资源偏移加密
+
+Web、微信、Native、iOS 和 Android 导出资源时使用相同的 `HAORES01` 格式。源资源保持不变。原生端的 `game.js` 继续使用原有加密方式，Web 和微信脚本保持原有格式。
+
+Web 资源位于 `assets/haores01/`。微信使用 CDN 时，将相邻的 `<工程目录>-cdn/assets/` 内容上传到配置的资源基址，远程资源上传到配置的远程基址。旧项目先同步代码，再更新资源。更多部署说明见框架仓库的 `docs/native-script-encryption.md`。

@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { kindOf } from './asset-pipeline/remote.mjs';
 import { makeFrameworkResolvePlugin } from './lib/esbuild-framework.mjs';
 import { detectOptionalFeatures } from './lib/detect-physics.mjs';
+import { encryptResourceTree } from './lib/resource-offset-encryption.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gamesRoot = path.join(root, 'games');
@@ -89,9 +90,10 @@ const withAssets = !flags.has('--no-assets') || assetsOnly;
  * `--base <url|路径>` 可换成绝对地址（CDN）或站点根路径（`/game/`）。
  */
 const baseFlag = valueOf('--base', '');
+const resourceDirectory = 'assets/haores01';
 const assetBase = baseFlag
-  ? `${baseFlag.replace(/\/+$/, '')}/assets`
-  : './assets';
+  ? `${baseFlag.replace(/\/+$/, '')}/${resourceDirectory}`
+  : `./${resourceDirectory}`;
 
 const hash8 = (bytes) => createHash('sha1').update(bytes).digest('hex').slice(0, 8);
 const mib = (bytes) => `${(bytes / 1024 / 1024).toFixed(2)} MB`;
@@ -153,8 +155,9 @@ async function buildWebAssets(publicDir, outDir) {
     { dir: path.join(publicDir, 'remote'), from: 'remote' },
   ];
 
-  const targetDir = path.join(outDir, 'assets');
-  await rm(targetDir, { recursive: true, force: true });
+  // Separate the encrypted namespace from older plaintext CDN URLs.
+  const targetDir = path.join(outDir, resourceDirectory);
+  await rm(path.join(outDir, 'assets'), { recursive: true, force: true });
   await mkdir(targetDir, { recursive: true });
 
   const entries = {};
@@ -239,6 +242,8 @@ async function buildWebAssets(publicDir, outDir) {
     await cp(path.join(publicDir, rel), target);
   }
 
+  // Hashes and metadata describe the original bytes. Encrypt only after writing them.
+  await encryptResourceTree(targetDir);
   return { hashed, totalBytes, meta, fonts, manifest: manifestObject };
 }
 
@@ -410,8 +415,12 @@ async function buildGame(game, gameDir, outDir) {
     if (!existsSync(htmlPath)) {
       throw new Error(`[web] ${outDir} 里没有 index.html：请先做一次完整导出，再用「仅更新资源」`);
     }
-    const assets = await buildWebAssets(publicDir, outDir);
     const html = await readFile(htmlPath, 'utf8');
+    const bundle = /<script\s+type="module"\s+src="\.\/(game_[A-Za-z0-9]+\.js)"\s*><\/script>/.exec(html)?.[1];
+    if (!bundle || !(await readFile(path.join(outDir, bundle), 'utf8')).includes('__HAOTS_OFFSET_RESOURCES__')) {
+      throw new Error('[web] 现有代码包不支持资源偏移格式，请先同步代码或完整导出');
+    }
+    const assets = await buildWebAssets(publicDir, outDir);
     const withShell = ensureStartupShell(html, game);
     await writeFile(htmlPath, applyInjectBlock(withShell, renderInjectBlock(assets), game), 'utf8');
     console.log(
@@ -504,6 +513,7 @@ async function buildGame(game, gameDir, outDir) {
       sourcemap: false,
       legalComments: 'none',
       define: { 'process.env.NODE_ENV': '"production"' },
+      banner: { js: 'globalThis.__HAOTS_OFFSET_RESOURCES__=true;' },
       logLevel: 'warning',
       metafile: true,
       absWorkingDir: gameDir,
@@ -549,6 +559,7 @@ async function buildGame(game, gameDir, outDir) {
     sourcemap: false,
     legalComments: 'none',
     define: { 'process.env.NODE_ENV': '"production"' },
+    banner: { js: 'globalThis.__HAOTS_OFFSET_RESOURCES__=true;' },
     logLevel: 'warning',
     metafile: true,
     absWorkingDir: gameDir,
@@ -622,7 +633,7 @@ async function main() {
   console.log(`      npx serve ${path.relative(root, outRoot)}/${targets[0]}`);
   console.log(
     `[web] 资源基址：${assetBase}` +
-      (assetBase === './assets' ? '（相对页面，放在任意子目录/上下文都能用）' : '（--base 指定的绝对/根路径）'),
+      (!baseFlag ? '（相对页面，放在任意子目录/上下文都能用）' : '（--base 指定的绝对/根路径）'),
   );
 }
 
