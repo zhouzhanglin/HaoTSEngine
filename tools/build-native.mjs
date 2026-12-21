@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFrameworkResolvePlugin } from './lib/esbuild-framework.mjs';
+import { encryptNativeScript } from './lib/native-script-encryption.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -133,7 +134,8 @@ await writeFile(
 
 const outJs = path.join(outDir, 'game.js');
 if (!assetsOnly) {
-await build({
+const result = await build({
+  write: false,
   ...(hasExplicitEntry
     ? { entryPoints: [explicitEntry] }
     : { stdin: { contents: syntheticEntrySource, resolveDir: gameDir, loader: 'ts', sourcefile: 'native-entry.ts' } }),
@@ -163,6 +165,7 @@ await build({
     makeFrameworkResolvePlugin(frameworkRoot),
   ],
 });
+await writeFile(outJs, encryptNativeScript(result.outputFiles[0].contents));
 }
 
 if (!codeOnly) {

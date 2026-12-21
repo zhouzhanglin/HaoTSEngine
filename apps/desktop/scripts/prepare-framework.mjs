@@ -38,7 +38,7 @@ const outDir = path.resolve(valueOf('--out', path.join(appDir, 'resources/framew
 const skipNodeModules = args.includes('--skip-node-modules');
 const nativeRunnerArg = valueOf('--native-runner', '');
 const defaultRunnerName = process.platform === 'win32' ? 'hao_runner.exe' : 'hao_runner';
-const nativeRunnerCandidates = ['build', 'build-astc'].map((dir) =>
+const nativeRunnerCandidates = ['build-astc', 'build'].map((dir) =>
   path.resolve(root, '../HaoEngineCpp', dir, defaultRunnerName));
 const hasAstcSupport = async (file) =>
   existsSync(file) && (await readFile(file)).includes(Buffer.from('Cannot read ASTC texture'));
