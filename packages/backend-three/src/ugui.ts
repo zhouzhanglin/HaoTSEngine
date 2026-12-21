@@ -1794,15 +1794,29 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
 
     const activeTextures = new Set<THREE.Texture>();
     const activeSpritePaths = new Set<string>();
+    const activeAtlasPages = new Set<UiTextAtlas>();
     for (const rec of this.records.values()) {
       if (rec.material?.map) activeTextures.add(rec.material.map);
       if (rec.texture) activeTextures.add(rec.texture);
+      if (rec.atlasPage) activeAtlasPages.add(rec.atlasPage);
       if (rec.spritePath) activeSpritePaths.add(rec.spritePath);
       if (rec.meshSpritePath) activeSpritePaths.add(rec.meshSpritePath);
       if (rec.meshTexturePath) activeSpritePaths.add(rec.meshTexturePath);
       for (const eff of rec.effectRecords) {
         if (eff.material.map) activeTextures.add(eff.material.map);
       }
+    }
+
+    // 回收不再被任何活跃节点引用的动态文本/小图溢出页（保留第 0 页以承载纯色白块）
+    for (let i = this.textAtlasPages.length - 1; i >= 1; i--) {
+      const page = this.textAtlasPages[i];
+      if (activeAtlasPages.has(page) || activeTextures.has(page.texture)) continue;
+      for (const [spriteKey, slot] of [...this.spriteSlots.entries()]) {
+        if (slot && slot.page === page) this.spriteSlots.delete(spriteKey);
+      }
+      this.evictMaterialsForTexture(page.texture);
+      page.dispose();
+      this.textAtlasPages.splice(i, 1);
     }
 
     for (const [key, tex] of [...this.resolvedAtlasTextures.entries()]) {

@@ -140,6 +140,16 @@ export class ThreeAssets implements IAssetManager {
       }
     }
 
+    // Native (QuickJS) 环境：主动触发 GC 以回收已 dispose 的 C++ / GPU 包装对象
+    const nativeHost = (globalThis as { __HAOTS_NATIVE__?: { gc?: () => void } }).__HAOTS_NATIVE__;
+    if (typeof nativeHost?.gc === 'function') {
+      try {
+        nativeHost.gc();
+      } catch {
+        // ignore
+      }
+    }
+
     return { unloaded, keptPersistent, keptInUse };
   }
 

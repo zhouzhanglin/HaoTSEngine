@@ -8,6 +8,7 @@ import {
 
 export interface NativeHostApi {
   getPlatform?(): string;
+  gc?(): void;
   createCanvas(width?: number, height?: number): HTMLCanvasElement;
   loadAstcTexture(url: string): ReturnType<NonNullable<ThreePlatform['loadAstcTexture']>>;
   readText(path: string): string | null;

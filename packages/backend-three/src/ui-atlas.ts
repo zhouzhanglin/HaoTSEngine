@@ -124,5 +124,7 @@ export class UiTextAtlas {
 
   dispose(): void {
     this.texture.dispose();
+    this.canvas.width = 1;
+    this.canvas.height = 1;
   }
 }
