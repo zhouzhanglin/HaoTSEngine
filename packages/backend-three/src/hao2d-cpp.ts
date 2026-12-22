@@ -73,9 +73,11 @@ export function createCppView(
         geometry.setAttribute('position', position);
         geometry.setAttribute('uv', uv);
       }
+      const flipV = !texture.flipY;
       for (let i = 0; i < count; i++) {
         position.setXYZ(i, vertices[i * 4], vertices[i * 4 + 1], 0);
-        uv.setXY(i, vertices[i * 4 + 2], vertices[i * 4 + 3]);
+        const v = vertices[i * 4 + 3];
+        uv.setXY(i, vertices[i * 4 + 2], flipV ? 1 - v : v);
       }
       position.needsUpdate = uv.needsUpdate = true;
       const indices = count > 65535 ? new Uint32Array(draw.indices) : new Uint16Array(new Uint32Array(draw.indices));
