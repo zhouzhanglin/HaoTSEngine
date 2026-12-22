@@ -1,4 +1,4 @@
-<!-- haots-doc-version: 15 -->
+<!-- haots-doc-version: 16 -->
 # HaoTSGame
 
 跨平台 TypeScript 游戏框架。游戏逻辑依赖 `@haots/core`，通过平台入口创建引擎。支持 Web（Three.js）、微信小游戏和 HaoEngineCpp 原生端。HaoTS Studio 提供项目管理、资源编辑、预览与导出。
@@ -59,6 +59,27 @@ npm run client:dev
 ```
 
 导出支持 Web、微信、Native、iOS 和 Android。同步会更新代码包与资源。移动端导出使用 HaoEngineCpp 模板。
+
+## Hao2D 骨骼动画
+
+在 Hao2DEditor 导出运行时数据，将骨架 JSON、图集 JSON 和图集图片放在 `assets/hao2d/<项目名>/`。同一项目的骨架共享 `<项目名>_atlas.json`，骨架文件命名为 `<骨架名>_ske.json`。嵌套骨架文件也放在该目录。登记资源后使用 `res://hao2d/<项目名>/<骨架名>`。
+
+```ts
+import { Hao2dAnimation } from '@haots/core';
+
+const animation = entity.addComponent(new Hao2dAnimation({
+  path: 'res://hao2d/hero/hero',
+  clip: 'idle',
+  loop: true,
+}));
+animation.play('run', { loop: true });
+animation.crossFade('idle', 0.2, { loop: true });
+animation.onEvent(name => console.log(name));
+```
+
+Native、iOS、Android 使用 HaoEngineCpp 内置的 Hao2D C++ 播放器。框架通过原生绑定提交骨骼动画网格，原生导出包无需加载 `hao2d-three.js`。Web 和微信继续使用 `hao2d-three.js`。游戏统一使用 `Hao2dAnimation` 控制播放、换装、显隐和定位。
+
+Native 预览需要包含 Hao2D 绑定的 `hao_runner`。更新 HaoEngineCpp 后，应同步运行器和 iOS、Android 模板库。图集按普通资源导出，ASTC 支持和解码规则见下文。
 
 ## 平台判断与双向桥接
 

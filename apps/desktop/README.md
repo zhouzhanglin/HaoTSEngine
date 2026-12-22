@@ -1,4 +1,4 @@
-<!-- haots-doc-version: 15 -->
+<!-- haots-doc-version: 16 -->
 # HaoTS Studio
 
 桌面窗口使用 Rust / Tauri 和系统 WebView。项目服务由本地 Node 进程执行框架构建工具，安装包内置对应平台的 Node 运行时。
@@ -15,6 +15,12 @@ npm run client:dev
 在仓库根目录执行。打包使用 `npm run package:mac` 或 Windows 上的 `npm run package:win`。需要 Rust、Tauri 平台构建依赖、curl 和 tar。Windows 构建也可在 GitHub Actions 的 Windows Desktop 工作流中手动运行。产物位于 `apps/desktop/src-tauri/target/release/bundle/`。
 
 iOS 与 Android 导出需要 HaoEngineCpp 平台模板和对应工具链。更新宿主桥接后重新编译平台库并运行框架准备和打包，以便把新模板带入 Studio。
+
+## Hao2D 运行时
+
+Native、iOS、Android 使用 HaoEngineCpp 内置的 Hao2D C++ 播放器。Web 和微信使用 `hao2d-three.js`。游戏通过 `Hao2dAnimation` 使用相同的资源路径和播放接口。
+
+从 Hao2DEditor 导出骨架 JSON、图集 JSON 和图集图片到 `assets/hao2d/<项目名>/`，嵌套骨架放在同目录。组件路径使用 `res://hao2d/<项目名>/<骨架名>`，不带扩展名。Native 预览和移动端导出需要同步新版运行器与平台模板库。完整示例见项目的 `docs/FRAMEWORK.md`。
 
 ## 创建项目后的平台与桥接
 

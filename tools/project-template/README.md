@@ -1,4 +1,4 @@
-<!-- haots-template: 15 -->
+<!-- haots-template: 16 -->
 # __NAME__
 
 游戏代码位于 `games/__SLUG__/src/`，资源位于 `assets/`。框架 API 见 `docs/FRAMEWORK.md`，开发约定见 `AGENTS.md`。
@@ -32,3 +32,7 @@ Desktop 导出写入项目的 `exports/weixin/`。
 ## UGUI 旋转
 
 通过 `transform.localRotation` 设置顺时针角度，单位为度。使用 `tweens.ugui(node).rotateTo(degrees, duration)` 可补间旋转。
+
+## Hao2D
+
+使用 `Hao2dAnimation` 加载 `res://hao2d/<项目名>/<骨架名>`。Native、iOS、Android 使用 C++ 播放器，Web 和微信使用 JS 运行库。将骨架、图集描述和图集图片放在同一资源目录，详情见 `docs/FRAMEWORK.md`。

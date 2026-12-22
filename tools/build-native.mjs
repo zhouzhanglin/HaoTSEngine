@@ -159,6 +159,11 @@ const result = await build({
       name: 'haots-native-externals',
       setup(b) {
         b.onResolve({ filter: /^three$/ }, () => ({ path: threeShim }));
+        // Native hosts provide the C++ player. Keep the JavaScript runtime out of native bundles.
+        b.onResolve({ filter: /hao2d-three\.js$/ }, () => ({ path: 'hao2d-native-only', namespace: 'hao2d-native' }));
+        b.onLoad({ filter: /.*/, namespace: 'hao2d-native' }, () => ({
+          contents: 'export const Hao2dThreeRuntime = undefined;', loader: 'js',
+        }));
         b.onResolve({ filter: /RGBELoader\.js$/ }, () => ({ path: rgbeStub }));
         b.onResolve({ filter: /GLTFLoader\.js$/ }, () => ({ path: gltfStub }));
       },

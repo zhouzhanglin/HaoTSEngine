@@ -9,6 +9,7 @@
  * 升级 three 大版本时，这份 vendored 文件要用同版本重新构建
  * （Hao2DEditor 里 `npm run build:runtimes`），避免两份 three 语义漂移。
  */
+import { createCppView, getHao2dCpp } from './hao2d-cpp';
 import { assertResPath } from '@haots/core';
 import { Group, SRGBColorSpace, type Object3D, type Texture } from 'three';
 import { getThreePlatform, loadTextureFromUrl } from './platform';
@@ -121,7 +122,7 @@ export async function createHao2dView(
 ): Promise<Hao2dHandle> {
   // 游戏常在 createGame 里就建视图（早于 boot），这里先确保资源清单就绪（幂等、有缓存）
   await loadRemoteManifest();
-  const runtime = await loadHao2dRuntime();
+  const cpp = getHao2dCpp();
 
   const rel = assertResPath(path); // hao2d/<项目名>/<骨架名>
   const segments = rel.split('/');
@@ -180,7 +181,9 @@ export async function createHao2dView(
   // 运行库的顶点是**原始像素**口径（预览页用 group.scale=ppu + 像素取景自洽），
   // 放进游戏世界要换算成与 Unity 端一致的单位：1 世界单位 = ppu 原始像素 × (1/unitScale)。
   // 包一层 wrapper 而不是动 view.group：销毁时只 removeFromParent，运行库内部状态不受影响。
-  const view = await runtime.createView({ pages, skeText, atlasText, nested });
+  const view = cpp
+    ? createCppView(cpp, skeText, atlasText, nested, pages)
+    : await (await loadHao2dRuntime()).createView({ pages, skeText, atlasText, nested });
   const worldScale = (unitScale > 0 ? unitScale : 1) / ppu;
   const node = new Group();
   node.scale.setScalar(worldScale);

@@ -22,22 +22,19 @@ export interface Hao2dAnimationDesc {
   /**
    * `res://hao2d/<项目名>/<骨架名>`（不带扩展名）。
    *
-   * 同一虚拟路径，两端各自解析：
-   * - Web：`/assets/hao2d/<项目名>/<骨架名>_ske.json`（图集取同目录 `<项目名>_atlas.json`）
-   * - Unity：`Resources.Load<Hao2DAsset>("haots/hao2d/<项目名>/<骨架名>")`（.hao2d 由
-   *   `npm run hao2d:convert` 从同一份运行时数据转出）
+   * 骨架和图集位于同一资源目录，分别命名为 <骨架名>_ske.json 和 <项目名>_atlas.json。
    */
   path: string;
   /**
    * 创建后自动播放的动画名。
-   * 不传 = 只显示 setup pose。Unity 端没有「默认动画」元数据，请显式传名保证双端一致。
+   * 不传时使用骨架的默认动画。
    */
   clip?: string;
   /** 初始动画是否循环，默认 true */
   loop?: boolean;
   /** 初始皮肤（与默认皮肤叠加；不传 = 只用默认皮肤） */
   skin?: string;
-  /** 骨架单位 → 世界单位缩放（Unity 端 unitScale；Web 端骨架数据自带 ppu，一般不用传） */
+  /** 骨架单位 → 世界单位缩放（骨架数据自带 ppu，一般不用传） */
   unitScale?: number;
 }
 
@@ -51,12 +48,9 @@ const EMPTY_OPS: readonly Hao2dPendingOp[] = [];
 /**
  * Hao2D（2D 骨骼动画）播放组件。
  *
- * 数据链路：Hao2DEditor「导出运行时」（⌘E）→ `assets/hao2d/<项目名>/` →
- * `npm run assets`（双端同步）+ `npm run hao2d:convert`（Unity 内转 .hao2d）。
- *
- * 双端实现：
- * - Web：`hao2d-three.js` 运行库（`createView` 后每帧 `update(dt)` 推进）
- * - Unity：`Hao2DRenderer` 组件（自带 Update 推进，桥只下发离散命令）
+ * 从 Hao2DEditor 导出运行时数据到 assets/hao2d/<项目名>/。
+ * Native、iOS、Android 通过 HaoEngineCpp 的 C++ 播放器推进动画。
+ * Web 和微信通过 hao2d-three.js 推进动画。
  *
  * 与 `Animation`（3D 骨骼）一样：组件不持有播放进度，时间由端内推进，
  * 这里只表达「播什么、怎么换装、什么时候触发事件」。

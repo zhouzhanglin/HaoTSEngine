@@ -1,4 +1,4 @@
-<!-- haots-template: 15 -->
+<!-- haots-template: 16 -->
 # __NAME__ 开发约定
 
 - 游戏逻辑放在 `games/__SLUG__/src/`，通过 `@haots/core` 使用引擎接口。
@@ -12,3 +12,7 @@
 - 纹理路径继续使用原始 PNG 的 `res://` 路径。Studio 导出 ASTC，设备不支持时自动解码为 RGBA8。
 - `library/` 是可删除的资源缓存，Studio 自动生成，勿提交到 Git。
 - 普通 UGUI 节点使用 `transform.localRotation` 设置顺时针角度，单位为度，围绕 pivot 旋转。
+
+## Hao2D
+
+使用 `Hao2dAnimation` 加载 `res://hao2d/<项目名>/<骨架名>`。Native、iOS、Android 使用 C++ 播放器，Web 和微信使用 JS 运行库。将骨架、图集描述和图集图片放在同一资源目录，详情见 `docs/FRAMEWORK.md`。
