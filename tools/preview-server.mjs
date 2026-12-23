@@ -30,6 +30,7 @@ const server = await createServer({
   server: { host: '0.0.0.0', port, fs: { allow: [path.resolve(process.cwd(), '../..'), framework] } },
   resolve: {
     alias: [
+      { find: 'three/addons', replacement: path.join(framework, 'node_modules/three/examples/jsm') },
       { find: 'three', replacement: path.join(framework, 'node_modules/three') },
       { find: '@dimforge/rapier3d-compat', replacement: path.join(framework, 'node_modules/@dimforge/rapier3d-compat') },
     ],

@@ -13,7 +13,8 @@ const PACKAGES = ['core', 'backend-three', 'backend-native', 'backend-weixin', '
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const alias = framework
-  ? [{ find: /^@project\//, replacement: `${projectRoot}/extensions/src/` }, ...PACKAGES.map((name) => ({
+  ? [{ find: 'three/addons', replacement: path.join(framework, 'node_modules/three/examples/jsm') },
+    { find: /^@project\//, replacement: `${projectRoot}/extensions/src/` }, ...PACKAGES.map((name) => ({
       find: new RegExp(`^@haots/${name}(/.*)?$`),
       replacement: `${framework}/packages/${name}/src$1`,
     }))]
