@@ -168,7 +168,7 @@ const result = await build({
         b.onResolve({ filter: /GLTFLoader\.js$/ }, () => ({ path: gltfStub }));
       },
     },
-    makeFrameworkResolvePlugin(frameworkRoot),
+    makeFrameworkResolvePlugin(frameworkRoot, gameDir),
   ],
 });
 await writeFile(outJs, encryptNativeScript(result.outputFiles[0].contents));

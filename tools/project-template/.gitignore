@@ -18,3 +18,6 @@ games/**/public/remote/
 
 # 可重新生成的资源缓存
 library/
+
+# 本机共享框架路径和生成的类型配置
+.haots/

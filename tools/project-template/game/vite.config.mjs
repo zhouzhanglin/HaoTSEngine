@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 /**
  * 轻量项目模板的 Vite 配置。
  *
@@ -7,13 +9,14 @@
  */
 const framework = process.env.HAOTS_FRAMEWORK || '';
 
-const PACKAGES = ['core', 'backend-three', 'backend-weixin', 'physics-rapier'];
+const PACKAGES = ['core', 'backend-three', 'backend-native', 'backend-weixin', 'physics-rapier'];
 
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const alias = framework
-  ? PACKAGES.map((name) => ({
+  ? [{ find: /^@project\//, replacement: `${projectRoot}/extensions/src/` }, ...PACKAGES.map((name) => ({
       find: new RegExp(`^@haots/${name}(/.*)?$`),
       replacement: `${framework}/packages/${name}/src$1`,
-    }))
+    }))]
   : [];
 
 export default {
@@ -21,7 +24,7 @@ export default {
     host: '0.0.0.0',
     port: 5188,
     fs: {
-      allow: [process.cwd(), ...(framework ? [framework] : [])],
+      allow: [projectRoot, process.cwd(), ...(framework ? [framework] : [])],
     },
   },
   resolve: {

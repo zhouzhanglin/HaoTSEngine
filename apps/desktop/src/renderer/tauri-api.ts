@@ -34,6 +34,7 @@ const api: HaotsApi = {
   projects: {
     list: () => invoke('projects:list'),
     get: (id) => invoke('projects:get', id),
+    setAiDocsMode: (id, mode) => invoke('projects:aiDocsMode', id, mode),
     create: (req) => invoke('projects:create', req),
     open: (dir) => invoke('projects:open', dir),
     remove: (id) => invoke('projects:remove', id),

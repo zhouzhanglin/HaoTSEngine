@@ -1,4 +1,4 @@
-import { copyFile, cp, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { shell } from '../../bridge/native-host';
@@ -11,12 +11,17 @@ import type {
 import { assertWithin, toRelPath, userDataPath } from '../paths';
 import { loadSettings } from '../settings';
 import { digestDirectory } from './digest';
+import { configureSharedFramework } from './shared-framework';
+import { migrateLegacyFramework } from './legacy-framework-migration';
+import { syncProjectAiDocs } from './project-ai-docs';
+import { regenerateProjectAgents } from './project-agents';
+import { relocateGameDirectory } from './game-layout-migration';
 import { getFrameworkInfo, requireFrameworkRoot } from './framework';
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 /** 项目模板版本：README/AGENTS 带同名标记，客户端升级时覆盖旧模板 */
-const TEMPLATE_VERSION = 16;
+const TEMPLATE_VERSION = 21;
 
 /**
  * 项目注册表：记录「项目 ID → 绝对路径」。
@@ -163,10 +168,7 @@ export async function readProject(id: string): Promise<ProjectRecord> {
   if (!text) throw new Error(`项目不存在或缺少 project.json：${id}`);
   const record = JSON.parse(text) as ProjectRecord;
   // 旧项目（或早期版本创建的项目）在这里自动迁移布局、补齐框架源码/文档；
-  // 失败只告警，不阻塞读取（例如内置框架暂不完整）。
-  await ensureProjectScaffold(id, record, project).catch((error) => {
-    console.warn(`[projects] 补齐项目脚手架失败：${(error as Error).message}`);
-  });
+  await ensureProjectScaffold(id, record, project);
   return record;
 }
 
@@ -179,6 +181,20 @@ async function writeRecordAt(dir: string, record: ProjectRecord): Promise<Projec
   await writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
   await rename(tmp, file);
   return next;
+}
+
+export async function setProjectAiDocsMode(id: string, mode: 'shared' | 'offline'): Promise<ProjectRecord> {
+  if (mode !== 'shared' && mode !== 'offline') throw new Error('无效的 AI 文档模式');
+  const record = await readProject(id);
+  const updated = await writeProject({ ...record, aiDocsMode: mode });
+  const project = await projectPaths(id);
+  try {
+    await syncProjectAiDocs(project.dir, requireFrameworkRoot(), userDataPath('migration-backups'));
+  } catch (error) {
+    await writeProject(record);
+    throw error;
+  }
+  return updated;
 }
 
 export async function writeProject(record: ProjectRecord): Promise<ProjectRecord> {
@@ -252,9 +268,6 @@ export async function listProjects(): Promise<ProjectSummary[]> {
     used.add(id);
 
     const project = pathsFor(dir, id);
-    await ensureProjectScaffold(id, record, project).catch((error) => {
-      console.warn(`[projects] 补齐项目脚手架失败（${id}）：${(error as Error).message}`);
-    });
 
     const stats = await assetStats(project);
     const exports = record.exports ?? [];
@@ -296,97 +309,52 @@ async function replacePlaceholders(file: string, values: Record<string, string>)
 }
 
 /**
- * 项目应该自带框架源码与工具（AI / 协作者需要读代码与规则）。
- * 这些内容只有约 2MB，已存在则跳过，保证旧项目打开时也能补齐。
+ * 项目通过本机配置引用客户端共享框架。
+ * 旧项目的 packages/tools 备份校验后移除。
  */
 async function copyFrameworkScaffold(project: ProjectPaths): Promise<void> {
   const framework = requireFrameworkRoot();
   const info = await getFrameworkInfo();
 
-  // 记录脚手架来源版本：客户端升级后，下次打开项目时覆盖更新 packages/tools
-  const stampFile = path.join(project.dir, '.haots-scaffold');
-  const stamp = await readFile(stampFile, 'utf8').catch(() => '');
-  const refresh = stamp.trim() !== info.version;
+  await configureSharedFramework(project.dir, framework);
+  await migrateLegacyFramework(project.dir, framework, userDataPath('migration-backups'));
 
-  const packagesDir = path.join(project.dir, 'packages');
-  if (refresh || !existsSync(path.join(packagesDir, 'core/package.json'))) {
-    await cp(path.join(framework, 'packages'), packagesDir, { recursive: true, force: true });
-  }
-
-  const toolsDir = path.join(project.dir, 'tools');
-  if (refresh || !existsSync(path.join(toolsDir, 'asset-pipeline/pipeline.mjs'))) {
-    await cp(path.join(framework, 'tools'), toolsDir, { recursive: true, force: true });
-  }
-
-  // 完整框架文档（API 索引 / 双端差异 / 已知限制）
-  const frameworkReadme = path.join(framework, 'README.md');
-  if (existsSync(frameworkReadme)) {
-    const docsDir = path.join(project.dir, 'docs');
-    await mkdir(docsDir, { recursive: true });
-    const docsTarget = path.join(docsDir, 'FRAMEWORK.md');
-    const [source, current] = await Promise.all([
-      readFile(frameworkReadme, 'utf8'),
-      readFile(docsTarget, 'utf8').catch(() => ''),
-    ]);
-    if (source !== current) await writeFile(docsTarget, source, 'utf8');
-  }
-
-  for (const file of ['tsconfig.base.json', 'tsconfig.json']) {
-    const target = path.join(project.dir, file);
-    if (existsSync(target)) continue;
-    await copyFile(path.join(framework, file), target).catch(() => {});
-  }
-
-  // Older projects keep their package.json. Add the encoder used by the updated asset tools.
-  const packageFile = path.join(project.dir, 'package.json');
-  if (refresh && existsSync(packageFile)) {
-    const pkg = JSON.parse(await readFile(packageFile, 'utf8')) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    if (!pkg.dependencies?.['astc-encoder.js'] && !pkg.devDependencies?.['astc-encoder.js']) {
-      pkg.dependencies = { ...pkg.dependencies, 'astc-encoder.js': '1.0.0' };
-      await writeFile(packageFile, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
-    }
-  }
+  await syncProjectAiDocs(project.dir, framework, userDataPath('migration-backups'));
 
   const fontsDir = path.join(project.assetsDir, 'fonts');
   if (!existsSync(fontsDir)) {
     await cp(path.join(framework, 'assets/fonts'), fontsDir, { recursive: true }).catch(() => {});
   }
 
-  // 共享 node_modules：让项目内的 `tsc` / `vite` / AI 工具能解析 three 等依赖。
-  // 它是只读链接，客户端构建脚本不依赖它（用 --framework）；项目自己 npm install 时
-  // 删掉即可，npm 会重建真实目录。
-  const modulesSource = path.join(framework, 'node_modules');
-  const modulesTarget = path.join(project.dir, 'node_modules');
-  const modulesInfo = await lstat(modulesTarget).catch(() => null);
-  if (existsSync(modulesSource)) {
-    const needRelink =
-      !modulesInfo ||
-      (modulesInfo.isSymbolicLink() &&
-        path.resolve(project.dir, await readlink(modulesTarget).catch(() => '')) !== path.resolve(modulesSource));
-    if (needRelink) {
-      try {
-        if (modulesInfo) await rm(modulesTarget, { force: true });
-        await symlink(modulesSource, modulesTarget, process.platform === 'win32' ? 'junction' : 'dir');
-      } catch (error) {
-        console.warn(`[projects] node_modules 共享链接失败（不影响客户端构建）：${(error as Error).message}`);
-      }
-    }
-  }
+  // 项目可自行安装扩展依赖，避免将 npm 写入共享框架的 node_modules。
+  // 保留项目自己安装的依赖。
 
-  if (refresh) await writeFile(stampFile, info.version);
+  await writeFile(path.join(project.dir, '.haots-scaffold'), info.version);
 }
 
 /**
  * 幂等补齐项目脚手架：
  * 1. 旧布局 `game/` → `games/<slug>/`（与框架仓库一致，`tools/*` 才认）
- * 2. 补 packages / tools / tsconfig / 字体
- * 3. 补 README.md / AGENTS.md / .gitignore / 根 package.json（已存在不覆盖）
+ * 2. 迁移共享框架路径，备份并移除旧框架副本，补类型配置和字体
+ * 3. 补项目配置和 README，每次重建 AGENTS.md 并保留项目规则
  * 4. 游戏目录缺失时从模板复制
  */
+const scaffoldTasks = new Map<string, Promise<void>>();
+
 export async function ensureProjectScaffold(
+  projectId: string, record: ProjectRecord, existing?: ProjectPaths,
+): Promise<void> {
+  const project = existing ?? (await projectPaths(projectId));
+  const key = path.resolve(project.dir);
+  const running = scaffoldTasks.get(key);
+  if (running) return running;
+  const task = ensureProjectScaffoldOnce(projectId, record, project);
+  scaffoldTasks.set(key, task);
+  try { await task; }
+  finally { scaffoldTasks.delete(key); }
+}
+
+async function ensureProjectScaffoldOnce(
   projectId: string,
   record: ProjectRecord,
   existing?: ProjectPaths,
@@ -398,25 +366,36 @@ export async function ensureProjectScaffold(
   await mkdir(path.join(project.dir, 'library'), { recursive: true });
   const ignoreFile = path.join(project.dir, '.gitignore');
   if (existsSync(ignoreFile)) {
-    const ignore = await readFile(ignoreFile, 'utf8');
-    if (!ignore.split(/\r?\n/).some((line) => /^\/?library\/?$/.test(line.trim()))) {
-      await writeFile(ignoreFile, `${ignore}${ignore && !ignore.endsWith('\n') ? '\n' : ''}library/\n`, 'utf8');
+    let ignore = await readFile(ignoreFile, 'utf8');
+    for (const entry of ['library/', '.haots/']) {
+      if (!ignore.split(/\r?\n/).some(line => line.trim().replace(/^\//, '').replace(/\/$/, '') === entry.slice(0, -1))) {
+        ignore += (ignore && !ignore.endsWith('\n') ? '\n' : '') + entry + '\n';
+      }
     }
+    await writeFile(ignoreFile, ignore, 'utf8');
   }
 
   const legacyGame = path.join(project.dir, 'game');
   const modernGame = path.join(project.dir, 'games', record.slug);
   if (existsSync(legacyGame) && !existsSync(modernGame)) {
     await mkdir(path.join(project.dir, 'games'), { recursive: true });
-    await rename(legacyGame, modernGame);
+    await relocateGameDirectory(legacyGame, modernGame, userDataPath('migration-backups'));
     console.log(`[projects] 已迁移项目布局：game/ → games/${record.slug}/`);
+    project.gameDir = modernGame;
   }
+
+  // Copied projects can retain the previous game directory name.
+  const resolvedGame = resolveGameDir(project.dir, record.slug);
+  if (!existsSync(modernGame) && existsSync(resolvedGame) && resolvedGame !== modernGame) {
+    await mkdir(path.dirname(modernGame), { recursive: true });
+    await relocateGameDirectory(resolvedGame, modernGame, userDataPath('migration-backups'));
+  }
+  project.gameDir = modernGame;
 
   await copyFrameworkScaffold(project);
 
   const documents: Array<{ source: string; values?: Record<string, string> }> = [
     { source: 'README.md', values: { __NAME__: record.name, __SLUG__: record.slug } },
-    { source: 'AGENTS.md', values: { __NAME__: record.name, __SLUG__: record.slug } },
     { source: '.gitignore' },
     { source: 'package.json', values: { __SLUG__: record.slug, __NAME__: record.name } },
   ];
@@ -432,6 +411,16 @@ export async function ensureProjectScaffold(
       if (!marker || Number(marker[1]) >= TEMPLATE_VERSION) continue;
     }
 
+    if (document.source === 'README.md' && existsSync(target)) {
+      // Preserve project-specific descriptions while redirecting obsolete generated links.
+      const previous = await readFile(target, 'utf8');
+      const updated = previous.replace(/haots-template:\s*\d+/, 'haots-template: ' + TEMPLATE_VERSION)
+        .replace(/\(docs\/FRAMEWORK\.md\)/g, '(AGENTS.md)')
+        .replace(/\(docs\/haots-api\/README\.md\)/g, '(AGENTS.md)')
+        .replace(/\(docs\/AI-RECIPES\.md\)/g, '(AGENTS.md)');
+      await writeFile(target, updated + '\n框架文档由 Studio 共享提供，阅读入口见 [AGENTS.md](AGENTS.md)。\n');
+      continue;
+    }
     if (document.values) {
       const text = await readFile(from, 'utf8');
       let next = text;
@@ -441,6 +430,8 @@ export async function ensureProjectScaffold(
       await copyFile(from, target);
     }
   }
+
+  await regenerateProjectAgents(project.dir, framework, record.name, record.slug);
 
   if (!existsSync(project.gameDir)) {
     await cp(path.join(template, 'game'), project.gameDir, { recursive: true });

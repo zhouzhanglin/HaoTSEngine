@@ -1,5 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
+import { projectExtensionRoot, resolveProjectExtension } from './lib/project-extensions.mjs';
+import { resolveHaotsSpecifier } from './lib/esbuild-framework.mjs';
 
 const framework = process.env.HAOTS_FRAMEWORK;
 if (!framework) throw new Error('Missing HAOTS_FRAMEWORK');
@@ -25,9 +27,22 @@ const script = `(() => {
   void report();
 })();`;
 const server = await createServer({
-  server: { host: '0.0.0.0', port },
+  server: { host: '0.0.0.0', port, fs: { allow: [path.resolve(process.cwd(), '../..'), framework] } },
+  resolve: {
+    alias: [
+      { find: 'three', replacement: path.join(framework, 'node_modules/three') },
+      { find: '@dimforge/rapier3d-compat', replacement: path.join(framework, 'node_modules/@dimforge/rapier3d-compat') },
+    ],
+  },
   optimizeDeps: { force: process.argv.includes('--force') },
   plugins: [{
+    name: 'haots-project-extensions',
+    enforce: 'pre',
+    resolveId(source) {
+      return resolveProjectExtension(projectExtensionRoot(process.cwd()), source) ||
+        (source.startsWith('@haots/') ? resolveHaotsSpecifier(framework, source) : null);
+    },
+  }, {
     name: 'haots-preview-metrics',
     transformIndexHtml() {
       return [{ tag: 'script', children: script, injectTo: 'head-prepend' }];

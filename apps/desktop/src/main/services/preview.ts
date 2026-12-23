@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { lstat, readlink, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { BrowserWindow } from '../../bridge/native-host';
 import type { PreviewInfo } from '../../shared/types';
@@ -43,25 +42,7 @@ export async function startPreview(projectId: string, gameDir: string, startPort
   const framework = requireFrameworkRoot();
   viteBin(framework);
 
-  // 确保项目根 node_modules 软链接指向当前客户端的 framework/node_modules，
-  // 避免从旧版安装包/其他路径切换过来时被 Vite server.fs.allow 拦截 403 导致黑屏
-  let relinked = false;
-  const projectRoot = path.resolve(gameDir, '../..');
-  const modulesSource = path.join(framework, 'node_modules');
-  const modulesTarget = path.join(projectRoot, 'node_modules');
-  const modulesInfo = await lstat(modulesTarget).catch(() => null);
-  if (existsSync(modulesSource) && modulesInfo?.isSymbolicLink()) {
-    const currentTarget = path.resolve(projectRoot, await readlink(modulesTarget).catch(() => ''));
-    if (currentTarget !== path.resolve(modulesSource)) {
-      await rm(modulesTarget, { force: true }).catch(() => {});
-      await symlink(modulesSource, modulesTarget, process.platform === 'win32' ? 'junction' : 'dir').catch(() => {});
-      relinked = true;
-    }
-  }
-
   const viteArgs = [path.join(framework, 'tools/preview-server.mjs'), String(startPort)];
-  if (relinked) viteArgs.push('--force');
-
   const child = spawn(process.execPath, viteArgs, {
     cwd: gameDir,
     env: {

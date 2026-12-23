@@ -165,6 +165,7 @@ export function hasWx(): boolean {
  * （`build-weixin.mjs` 还会在 `game.js` 顶部把它挂到全局，双保险）。
  * 在 Node ESM / 浏览器里 `require` 不存在，`typeof` 判断是安全的。
  */
+declare const require: ((path: string) => unknown) | undefined;
 const moduleRequire: ((path: string) => unknown) | undefined =
   typeof require === 'function' ? require : undefined;
 

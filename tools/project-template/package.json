@@ -5,25 +5,16 @@
   "type": "module",
   "description": "__NAME__ —— HaoTS 跨平台项目",
   "workspaces": [
-    "packages/*",
     "games/*"
   ],
   "scripts": {
-    "assets": "node tools/asset-pipeline/pipeline.mjs",
-    "edit:assets": "node tools/asset-editor/server.mjs",
-    "dev": "node tools/dev.mjs",
-    "build:web": "node tools/build-web.mjs",
-    "build:weixin": "node tools/build-weixin.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run test --workspaces --if-present"
-  },
-  "devDependencies": {
-    "esbuild": "^0.24.0",
-    "typescript": "^5.6.3",
-    "vite": "^5.4.0",
-    "vitest": "^2.1.4"
-  },
-  "dependencies": {
-    "astc-encoder.js": "1.0.0"
+    "assets": "node haots.mjs assets",
+    "edit:assets": "node haots.mjs edit:assets",
+    "dev": "node haots.mjs dev",
+    "build:web": "node haots.mjs build:web",
+    "build:weixin": "node haots.mjs build:weixin",
+    "build:native": "node haots.mjs build:native",
+    "typecheck": "node haots.mjs typecheck",
+    "test": "node haots.mjs test"
   }
 }

@@ -37,6 +37,7 @@ export interface ProjectRecord {
   createdAt: string;
   updatedAt: string;
   frameworkVersion: string;
+  aiDocsMode?: 'shared' | 'offline';
   assets: { digest: string; digestAt: string; mode: DigestMode };
   exports: ExportRecord[];
 }
@@ -201,6 +202,7 @@ export interface HaotsApi {
   projects: {
     list(): Promise<ProjectSummary[]>;
     get(id: string): Promise<ProjectRecord>;
+    setAiDocsMode(id: string, mode: 'shared' | 'offline'): Promise<ProjectRecord>;
     create(req: CreateProjectReq): Promise<ProjectRecord>;
     /** 打开任意位置的已有项目目录（缺 project.json 时自动生成） */
     open(dir: string): Promise<ProjectRecord>;

@@ -484,7 +484,7 @@ async function buildGame(game, gameDir, outDir) {
         },
       });
     }
-    plugins.push(makeFrameworkResolvePlugin(frameworkDir || root));
+    plugins.push(makeFrameworkResolvePlugin(frameworkDir || root, gameDir));
     return plugins;
   };
 

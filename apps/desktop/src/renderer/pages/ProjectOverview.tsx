@@ -60,6 +60,23 @@ export function ProjectOverview({
     }
   }
 
+  async function changeAiDocsMode(): Promise<void> {
+    if (!record) return;
+    const mode = record.aiDocsMode === 'offline' ? 'shared' : 'offline';
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      setRecord(await api.projects.setAiDocsMode(projectId, mode));
+      setMessage(mode === 'offline' ? '离线资料已同步到项目。' : '已切换到共享文档。');
+    } catch (err) {
+      setError(errorMessage(err));
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!record) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -138,6 +155,18 @@ export function ProjectOverview({
                 loading={busy}
                 onClick={() => void syncAssets()}
               />
+            </div>
+          </Card>
+
+          <Card className="space-y-3">
+            <SectionTitle title="AI 开发资料" subtitle="默认引用 Studio 共享文档，离线模式会复制到项目" />
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[12px] text-[#A7B4C2]">
+                当前模式：{record.aiDocsMode === 'offline' ? '离线资料' : '共享文档'}
+              </span>
+              <Button variant="subtle" onClick={() => void changeAiDocsMode()} disabled={busy}>
+                {record.aiDocsMode === 'offline' ? '切换到共享' : '同步离线资料'}
+              </Button>
             </div>
           </Card>
 

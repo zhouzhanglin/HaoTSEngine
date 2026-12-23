@@ -382,7 +382,7 @@ async function buildMain() {
     define: { 'process.env.NODE_ENV': '"production"' },
     // Hao2D / GLTFLoader 换成占位（有用到时放 libs 分包按需 require，未用到时彻底不打进包）；
     // 仅显式传 --no-libs 时保留原实现进主包用于排查
-    plugins: [...(!args.includes('--no-libs') ? [onDemandStubs()] : []), makeFrameworkResolvePlugin(frameworkRoot)],
+    plugins: [...(!args.includes('--no-libs') ? [onDemandStubs()] : []), makeFrameworkResolvePlugin(frameworkRoot, gameDir)],
     absWorkingDir: gameDir,
     resolveExtensions: ['.ts', '.tsx', '.mjs', '.js', '.json'],
     nodePaths: [path.join(gameDir, 'node_modules'), path.join(frameworkRoot, 'node_modules')],

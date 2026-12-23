@@ -17,6 +17,7 @@
  *   node apps/desktop/scripts/prepare-framework.mjs --out /tmp/framework
  */
 import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -205,6 +206,14 @@ async function main() {
   await mkdir(outDir, { recursive: true });
 
   await copyFrameworkCore();
+  const aiDir = path.join(outDir, 'docs/ai');
+  await rm(aiDir, { recursive: true, force: true });
+  await mkdir(aiDir, { recursive: true });
+  await copyTree(path.join(root, 'docs/ai'), aiDir);
+  await copyFile(path.join(root, 'README.md'), path.join(aiDir, 'FRAMEWORK.md'));
+  const apiDir = path.join(outDir, 'docs/haots-api');
+  await rm(apiDir, { recursive: true, force: true });
+  execFileSync(process.execPath, [path.join(root, 'tools/generate-ai-api.mjs'), apiDir], { stdio: 'inherit' });
   if (!skipNodeModules) await copyNodeModules();
   const nativeRunnerRel = await copyNativeRunner();
   await copyIosTemplate();

@@ -26,6 +26,7 @@ import {
   openProject,
   projectPaths,
   readProject,
+  setProjectAiDocsMode,
   removeExport,
   removeProject,
   revealProject,
@@ -87,6 +88,10 @@ export function registerIpcHandlers(getWindow: WindowGetter): void {
 
   // ---------------------------------------------------------------- 项目
   ipcMain.handle('projects:list', () => listProjects());
+  ipcMain.handle('projects:aiDocsMode', (_event, id: unknown, mode: unknown) => {
+    if (mode !== 'shared' && mode !== 'offline') throw new Error('无效的 AI 文档模式');
+    return setProjectAiDocsMode(assertProjectId(id), mode);
+  });
   ipcMain.handle('projects:get', (_event, id: unknown) => readProject(assertProjectId(id)));
   ipcMain.handle('projects:create', (_event, req: CreateProjectReq) => createProject(req ?? { name: '' }));
   ipcMain.handle('projects:open', (_event, dir: unknown) => openProject(assertString(dir, 'dir')));

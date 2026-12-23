@@ -1,4 +1,4 @@
-<!-- haots-doc-version: 16 -->
+<!-- haots-doc-version: 21 -->
 # HaoTS Studio
 
 桌面窗口使用 Rust / Tauri 和系统 WebView。项目服务由本地 Node 进程执行框架构建工具，安装包内置对应平台的 Node 运行时。
@@ -20,13 +20,13 @@ iOS 与 Android 导出需要 HaoEngineCpp 平台模板和对应工具链。更�
 
 Native、iOS、Android 使用 HaoEngineCpp 内置的 Hao2D C++ 播放器。Web 和微信使用 `hao2d-three.js`。游戏通过 `Hao2dAnimation` 使用相同的资源路径和播放接口。
 
-从 Hao2DEditor 导出骨架 JSON、图集 JSON 和图集图片到 `assets/hao2d/<项目名>/`，嵌套骨架放在同目录。组件路径使用 `res://hao2d/<项目名>/<骨架名>`，不带扩展名。Native 预览和移动端导出需要同步新版运行器与平台模板库。完整示例见项目的 `docs/FRAMEWORK.md`。
+从 Hao2DEditor 导出骨架 JSON、图集 JSON 和图集图片到 `assets/hao2d/<项目名>/`，嵌套骨架放在同目录。组件路径使用 `res://hao2d/<项目名>/<骨架名>`，不带扩展名。Native 预览和移动端导出需要同步新版运行器与平台模板库。完整示例见共享框架的 `docs/ai/FRAMEWORK.md`。
 
 ## 创建项目后的平台与桥接
 
-Studio 同步框架时将根 README 写入项目的 `docs/FRAMEWORK.md`。游戏代码使用 `getRuntimePlatform()` 获取缓存的 `runtime` 和 `os`，可区分微信、Web、原生以及 iOS、Android、mac、Windows。平台入口负责初始化，游戏逻辑可在入口启动后读取。
+框架说明位于 Studio 共享目录的 `docs/ai/FRAMEWORK.md`。游戏代码使用 `getRuntimePlatform()` 获取缓存的 `runtime` 和 `os`，可区分微信、Web、原生以及 iOS、Android、mac、Windows。平台入口负责初始化，游戏逻辑可在入口启动后读取。
 
-原生端从 `@haots/backend-native` 使用 `jsCallNative` 和 `onNativeEvent`。宿主必须注册对应方法并发送事件。微信端从 `@haots/backend-weixin` 使用 `wxCallNative`、`onWxEvent` 和 `registerGameMethod`。微信宿主集成可通过 `globalThis.__HAOTS_WX_BRIDGE__.callGame` 调用游戏方法。完整示例、支持的微信 API 和超时规则见项目的 `docs/FRAMEWORK.md`。
+原生端从 `@haots/backend-native` 使用 `jsCallNative` 和 `onNativeEvent`。宿主必须注册对应方法并发送事件。微信端从 `@haots/backend-weixin` 使用 `wxCallNative`、`onWxEvent` 和 `registerGameMethod`。微信宿主集成可通过 `globalThis.__HAOTS_WX_BRIDGE__.callGame` 调用游戏方法。完整示例、支持的微信 API 和超时规则见共享的 `docs/ai/FRAMEWORK.md`。
 
 Studio 同步带模板标记的项目文档时会升级旧版本。没有模板标记的自定义文档会保留。
 
@@ -42,3 +42,26 @@ Studio 同步带模板标记的项目文档时会升级旧版本。没有模板�
 Web、微信、Native、iOS 和 Android 导出资源时使用相同的 `HAORES01` 格式。源资源保持不变。原生端的 `game.js` 继续使用原有加密方式，Web 和微信脚本保持原有格式。
 
 Web 资源位于 `assets/haores01/`。微信使用 CDN 时，将相邻的 `<工程目录>-cdn/assets/` 内容上传到配置的资源基址，远程资源上传到配置的远程基址。旧项目先同步代码，再更新资源。更多部署说明见框架仓库的 `docs/native-script-encryption.md`。
+
+
+## 共享框架与项目配置
+
+新项目引用 Studio 安装目录中的共享框架，项目内保留游戏代码、资源、导出设置和可选的 `extensions/src/`。使用 `@project/<模块名>` 导入项目扩展。各项目的设置和扩展互相独立。
+
+Studio 打开项目时刷新本机 `.haots/` 路径及类型配置。项目命令通过 `haots.mjs` 调用共享工具。共享框架随当前 Studio 版本更新，项目记录的版本用于追踪来源，暂不自动下载或锁定旧版框架。
+
+打开旧项目时，Studio 会迁移标准脚本和类型路径，将项目根目录的 `packages/`、`tools/` 备份到 Studio 用户数据目录的 `migration-backups/`，校验后移除原目录。游戏改用 Studio 共享框架。
+
+迁移报告位于项目的 `docs/migrations/`，记录备份位置、修改过的导入和需要检查的引用。旧框架的自定义修改可从备份恢复并迁入 `extensions/src/`。项目需要第三方扩展依赖时，可在项目目录单独安装。
+
+
+## AI 开发资料
+
+默认使用 Studio 共享目录的 `docs/ai/` 和 `docs/haots-api/`。项目保留轻量 `AGENTS.md`、`docs/PROJECT-CONTEXT.md` 和项目自己的设计说明。通过 `.haots/framework.json` 定位共享目录。
+
+项目概览可切换到离线资料模式，将规范、框架说明、示例和 API 声明同步至 `docs/haots-shared/`，供 GitHub 或无法访问 Studio 的 AI 使用。切回共享模式会备份并清理生成的离线资料。
+
+升级旧项目时，Studio 备份并清理识别到的旧生成文档。自定义文档保留。旧版 AGENTS 的自定义内容会保存为项目内的历史约定，供整理到新文件。
+
+
+Studio 每次打开或刷新项目结构时重新生成项目根 `AGENTS.md`。项目专属规则请写入 `docs/PROJECT-RULES.md`。旧版自定义入口会先保存到项目的规则文档，并由新入口链接。

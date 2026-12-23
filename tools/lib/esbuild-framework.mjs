@@ -11,6 +11,7 @@
  */
 import { statSync } from 'node:fs';
 import path from 'node:path';
+import { projectExtensionRoot, resolveProjectExtension } from './project-extensions.mjs';
 
 function isFile(target) {
   try {
@@ -37,10 +38,16 @@ export function resolveHaotsSpecifier(frameworkRoot, specifier) {
   return hit ?? null;
 }
 
-export function makeFrameworkResolvePlugin(frameworkRoot) {
+export function makeFrameworkResolvePlugin(frameworkRoot, gameDir) {
   return {
     name: 'haots-framework',
     setup(builder) {
+      const extensions = gameDir ? projectExtensionRoot(gameDir) : '';
+      builder.onResolve({ filter: /^@project\// }, args => {
+        const target = resolveProjectExtension(extensions, args.path);
+        if (!target) throw new Error('Project extension root not found for ' + args.path);
+        return builder.resolve(target, { kind: args.kind, resolveDir: extensions });
+      });
       builder.onResolve({ filter: /^@haots\// }, (args) => {
         const resolved = resolveHaotsSpecifier(frameworkRoot, args.path);
         return resolved ? { path: resolved } : null;
