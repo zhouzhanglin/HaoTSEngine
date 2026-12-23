@@ -22,7 +22,7 @@ const FEATURE_PATTERNS = {
     /\bphysics\s*:\s*['"]eager['"]/,
   ],
   hao2d: [
-    /\bHao2dAnimation\b/,
+    /\b(?:Hao2dAnimation|createHao2dVatView)\b/,
     /res:\/\/hao2d\//,
     /\bhao2d-three\b/,
   ],

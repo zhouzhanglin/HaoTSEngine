@@ -1,4 +1,4 @@
-<!-- haots-doc-version: 16 -->
+<!-- haots-doc-version: 22 -->
 # HaoTSGame
 
 跨平台 TypeScript 游戏框架。游戏逻辑依赖 `@haots/core`，通过平台入口创建引擎。支持 Web（Three.js）、微信小游戏和 HaoEngineCpp 原生端。HaoTS Studio 提供项目管理、资源编辑、预览与导出。
@@ -80,6 +80,12 @@ animation.onEvent(name => console.log(name));
 Native、iOS、Android 使用 HaoEngineCpp 内置的 Hao2D C++ 播放器。框架通过原生绑定提交骨骼动画网格，原生导出包无需加载 `hao2d-three.js`。Web 和微信继续使用 `hao2d-three.js`。游戏统一使用 `Hao2dAnimation` 控制播放、换装、显隐和定位。
 
 Native 预览需要包含 Hao2D 绑定的 `hao_runner`。更新 HaoEngineCpp 后，应同步运行器和 iOS、Android 模板库。图集按普通资源导出，ASTC 支持和解码规则见下文。
+
+### Hao2D GPU 实例化动画
+
+Hao2DEditor 的「导出烘焙动画」会生成 `.vat.json` 以及 `*_vat_pos.png`、`*_vat_color.png` 数据贴图。将整套目录放到 `assets/hao2d/<项目名>/`，从 `@haots/backend-three` 导入 `createHao2dVatView`，并传入 `{ parent, source, count, maxInstances }`。游戏更新循环调用 `view.update(dt)`，实例使用 `play`、`setTransform`、`setTime`、`setSpeed`、`setPaused`、`setVisible` 和 `setTint` 控制；切换场景前调用 `view.destroy()` 释放 GPU 资源。
+
+VAT 数据贴图必须保留 PNG 原始字节并按原文件名复制，不要转 ASTC；普通角色图集仍按平台导出 ASTC。Native、iOS 和 Android 使用 HaoEngineCpp 的 VAT 桥接，因此必须同步包含该桥接的新版 `hao_runner` 和移动端模板库；Web、微信使用同一套 `.vat.json` 描述和 Three.js 后端。
 
 ## 平台判断与双向桥接
 

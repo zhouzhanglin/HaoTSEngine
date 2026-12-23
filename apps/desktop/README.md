@@ -1,4 +1,4 @@
-<!-- haots-doc-version: 21 -->
+<!-- haots-doc-version: 22 -->
 # HaoTS Studio
 
 桌面窗口使用 Rust / Tauri 和系统 WebView。项目服务由本地 Node 进程执行框架构建工具，安装包内置对应平台的 Node 运行时。
@@ -21,6 +21,11 @@ iOS 与 Android 导出需要 HaoEngineCpp 平台模板和对应工具链。更�
 Native、iOS、Android 使用 HaoEngineCpp 内置的 Hao2D C++ 播放器。Web 和微信使用 `hao2d-three.js`。游戏通过 `Hao2dAnimation` 使用相同的资源路径和播放接口。
 
 从 Hao2DEditor 导出骨架 JSON、图集 JSON 和图集图片到 `assets/hao2d/<项目名>/`，嵌套骨架放在同目录。组件路径使用 `res://hao2d/<项目名>/<骨架名>`，不带扩展名。Native 预览和移动端导出需要同步新版运行器与平台模板库。完整示例见共享框架的 `docs/ai/FRAMEWORK.md`。
+
+GPU 实例化动画使用 Hao2DEditor 的「导出烘焙动画」产物。将整个目录放到 `assets/hao2d/<项目名>/`，从 `@haots/backend-three` 导入 `createHao2dVatView`，传入 `res://hao2d/<项目名>/<骨架名>.vat.json` 和配置 `{ parent, count, maxInstances }`。创建后每帧调用 `view.update(dt)`；实例可调用 `play(index, clip, loop)`、`setTransform(index, x, y, rotation, scaleX, scaleY, z)`、`setTime`、`setSpeed`、`setPaused`、`setVisible` 和 `setTint`。场景退出时必须调用 `view.destroy()`，避免 GPU 资源和实例句柄泄漏。位置以烘焙像素为单位，旋转以弧度为单位。Web、微信、Native、iOS 和 Android 共用这套资源描述；Native、iOS 和 Android 需要包含支持 VAT 桥接的新版 hao_runner 与移动端模板库。
+
+VAT 的 `*_vat_pos.png` 与 `*_vat_color.png` 是烘焙数据，必须保留原始 PNG 字节并随导出复制；角色图集仍可按平台转为 ASTC，设备不支持 ASTC 时由运行时解码为 RGBA8。不要把 VAT 数据贴图改成普通 ASTC 纹理。
+
 
 ## 创建项目后的平台与桥接
 

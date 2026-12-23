@@ -1,4 +1,4 @@
-<!-- haots-template: 21 -->
+<!-- haots-template: 22 -->
 # __NAME__
 
 游戏代码位于 `games/__SLUG__/src/`，资源位于 `assets/`。

@@ -91,3 +91,27 @@ if (os === 'ios') {
 在 `assets/manifest.json` 登记资源，代码使用 `res://` 路径。使用 `engine.assets.loadTexture()` 等接口加载，使用完毕释放返回的句柄。场景作用域可通过 `trackAsset()` 接管句柄。资源生成运行 `npm run assets`。
 
 项目扩展放在 `extensions/src/`，游戏通过 `@project/<模块名>` 引用。项目配置和入口见项目内的 `docs/PROJECT-CONTEXT.md`。
+
+## Hao2D GPU 实例化动画
+
+Web、微信、Native、iOS 和 Android 使用 Hao2DEditor 的「导出烘焙动画」产物。将整套文件放入 `assets/hao2d/<项目名>/`，然后从 `@haots/backend-three` 导入 `createHao2dVatView`：
+
+```ts
+const view = createHao2dVatView({
+  parent: sceneRoot,
+  source: 'res://hao2d/cat/cat.vat.json',
+  count: 32,
+  maxInstances: 128,
+});
+view.play(0, 'idle', true);
+view.setTransform(0, 100, 80, 0, 1, 1, 0);
+view.setTint(0, 0xffffff);
+// 游戏更新回调
+view.update(dt);
+// 切换场景前
+view.destroy();
+```
+
+实例还可调用 `setTime`、`setSpeed`、`setPaused` 和 `setVisible`。位置以烘焙像素为单位，旋转以弧度为单位；`parent` 必须是当前 Three 场景中的父节点。每个场景只创建自己需要的 view，离开场景时调用 `destroy()`。
+
+保留 `*_vat_pos.png` 和配套的 `*_vat_color.png` 文件名。导出器会按原字节复制它们，角色图集仍可转为 ASTC；VAT 数据贴图不要改成 ASTC。Native、iOS 和 Android 需要包含 VAT 桥接的新版 hao_runner 与移动端模板库。

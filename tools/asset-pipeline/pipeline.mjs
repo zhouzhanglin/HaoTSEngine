@@ -136,7 +136,10 @@ async function main() {
   const writtenRemote = new Set();
   let remoteBytes = 0;
 
-  const atlasResult = await buildAtlases(manifest, assetsRoot);
+  const atlasResult = await buildAtlases({
+    ...manifest,
+    assets: assets.filter((asset) => !isHao2dVatSource(asset.source)),
+  }, assetsRoot);
   warnings.push(...atlasResult.warnings);
 
   const atlasAstc = new Map();
@@ -268,10 +271,11 @@ async function main() {
     if (atlasResult.packedSources.has(asset.source)) continue;
 
     const ext = path.extname(asset.source).toLowerCase();
-    const bytes = ext === '.png'
+    const useAstc = ext === '.png' && !isHao2dVatSource(asset.source);
+    const bytes = useAstc
       ? await astcVariant(await readFile(sourcePath), asset.source)
       : gltfOverrides.get(asset.source) ?? await readExportBytes(sourcePath, ext, warnings, asset.source);
-    const outputSource = ext === '.png' ? `${asset.source}.astc` : asset.source;
+    const outputSource = useAstc ? `${asset.source}.astc` : asset.source;
 
     if (isRemoteSource(remote.dirs, asset.source)) {
       const url = hashedName(outputSource, bytes);
@@ -407,6 +411,14 @@ async function main() {
 // 同步规则（保持幂等、不误删转换产物）：
 //   - 源里消失的整个项目目录 → 两端一起删；
 //   - 中间 JSON（ske/atlas）由转换脚本负责删除，这里不动。
+function isHao2dVatTexture(file) {
+  return /_vat_(pos|color)\.png$/i.test(file);
+}
+
+function isHao2dVatSource(source) {
+  return typeof source === 'string' && source.startsWith('hao2d/') && isHao2dVatTexture(source);
+}
+
 /**
  * @param {{ remoteDirs: Array<{dir: string, tags?: string[]}>, remoteRoots: string[],
  *   entries: Array<{res: string, url: string, kind: string, tags: string[]}>,
@@ -437,8 +449,8 @@ async function syncHao2d(remoteCtx) {
     const sourceDir = path.join(hao2dRoot, name);
     const files = await listFiles(sourceDir, sourceDir, [], true);
     const skeFiles = files.filter((file) => file.endsWith('_ske.json'));
-    if (skeFiles.length === 0) {
-      warnings.push(`assets/hao2d/${name}/ 里没有 *_ske.json（用 Hao2DEditor「导出运行时」导出后整个目录放进来），已跳过`);
+    if (skeFiles.length === 0 && !files.some((file) => file.endsWith('.vat.json'))) {
+      warnings.push(`assets/hao2d/${name}/ 里没有 *_ske.json 或 *.vat.json，已跳过`);
       continue;
     }
 
@@ -452,10 +464,11 @@ async function syncHao2d(remoteCtx) {
         continue;
       }
       const fileExt = path.extname(file).toLowerCase();
-      const bytes = fileExt === '.png'
+      const useAstc = fileExt === '.png' && !isHao2dVatTexture(file);
+      const bytes = useAstc
         ? await astcVariant(await readFile(path.join(sourceDir, file)), sourceRel, false)
         : await readExportBytes(path.join(sourceDir, file), fileExt, remoteCtx.warnings, sourceRel);
-      const url = hashedName(fileExt === '.png' ? `${sourceRel}.astc` : sourceRel, bytes);
+      const url = hashedName(useAstc ? `${sourceRel}.astc` : sourceRel, bytes);
       for (const remoteRoot of remoteCtx.remoteRoots) {
         const dest = path.join(remoteRoot, url);
         await mkdir(path.dirname(dest), { recursive: true });
@@ -466,7 +479,7 @@ async function syncHao2d(remoteCtx) {
       remoteCtx.entries.push({
         res: `res://${sourceRel}`,
         url,
-        kind: fileExt === '.png' ? 'binary' : kindOf(file),
+        kind: useAstc || isHao2dVatTexture(file) ? 'binary' : kindOf(file),
         tags: remoteTagsOf(remoteCtx.remoteDirs, sourceRel),
       });
       remoteCount += 1;
@@ -479,9 +492,10 @@ async function syncHao2d(remoteCtx) {
       if (localFiles.length > 0) await mkdir(target, { recursive: true });
       for (const file of localFiles) {
         const fileExt = path.extname(file).toLowerCase();
-        const dest = path.join(target, fileExt === '.png' ? `${file}.astc` : file);
+        const useAstc = fileExt === '.png' && !isHao2dVatTexture(file);
+        const dest = path.join(target, useAstc ? `${file}.astc` : file);
         await mkdir(path.dirname(dest), { recursive: true });
-        if (fileExt === '.png') {
+        if (useAstc) {
           await writeFile(dest, await astcVariant(await readFile(path.join(sourceDir, file)), file, false));
         } else if (fileExt === '.json') {
           const bytes = await readExportBytes(path.join(sourceDir, file), fileExt, remoteCtx.warnings, `hao2d/${name}/${file}`);

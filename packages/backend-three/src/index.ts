@@ -54,3 +54,6 @@ export {
 export type { TextureFromUrlOptions, ThreeExternalModuleId, ThreePlatform } from './platform';
 
 export { setAstcTextureSupport } from './platform';
+
+export { createHao2dVatView } from './hao2d-vat';
+export type { Hao2dVatOptions, Hao2dVatView } from './hao2d-vat';

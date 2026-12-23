@@ -6,5 +6,6 @@
 - 使用 `dt` 计时。切换场景时释放作用域、资产句柄和 UI，清理事件订阅。补间系统需调用 attach。
 - 平台入口初始化后使用 `getRuntimePlatform()`。原生和微信桥接示例见 [框架说明](FRAMEWORK.md)。
 - Studio 生成 ASTC，设备不支持时解码为 RGBA8。源 PNG 路径保持不变。
+- Hao2D GPU 实例化动画优先使用公开的 `createHao2dVatView`；先读 [开发示例](AI-RECIPES.md) 的 VAT 小节，使用 `assets/hao2d/` 下的 `.vat.json`，每帧 `update(dt)`，离开场景调用 `destroy()`。Native、iOS、Android 必须使用包含 VAT 桥接的新版运行器和模板库。
 - API 查阅 [索引](../haots-api/README.md)，常用写法见 [开发示例](AI-RECIPES.md)。内部模块仅供理解，优先使用公开入口。
 - 完成修改后运行 `npm run typecheck`、`npm test` 和 `npm run assets`。平台行为还需对应预览或导出验证。

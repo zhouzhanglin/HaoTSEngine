@@ -66,6 +66,16 @@ test('exports local, remote and Hao2D PNGs as ASTC without modifying sources', a
     await mkdir(path.join(assets, 'remote'), { recursive: true });
     await mkdir(path.join(assets, 'hao2d/demo'), { recursive: true });
     await mkdir(path.join(assets, 'models'), { recursive: true });
+    for (const project of ['vat-local', 'vat-remote']) {
+      const dir = path.join(assets, 'hao2d', project);
+      await mkdir(dir, { recursive: true });
+      const pixels = new Uint8Array([195, 67, 142, 0]);
+      const vatPng = encodePng({ width: 1, height: 1, data: pixels });
+      await writeFile(path.join(dir, 'pose.vat.json'), '{"format":"hao2d-vat","positionTexture":"pose_vat_pos.png","colorTexture":"pose_vat_color.png"}');
+      await writeFile(path.join(dir, 'pose_vat_pos.png'), vatPng);
+      await writeFile(path.join(dir, 'pose_vat_color.png'), vatPng);
+      await writeFile(path.join(dir, 'page.png'), vatPng);
+    }
     const png = encodePng({ width: 6, height: 6, data: new Uint8Array(6 * 6 * 4).fill(255) });
     for (const file of ['local.png', 'remote/page.png', 'hao2d/demo/page.png']) {
       await writeFile(path.join(assets, file), png);
@@ -75,7 +85,7 @@ test('exports local, remote and Hao2D PNGs as ASTC without modifying sources', a
     await writeFile(path.join(assets, 'models/model.gltf'), JSON.stringify({ images: [{ uri: 'tex.png' }] }));
     await writeFile(path.join(assets, 'manifest.json'), JSON.stringify({
       assets: [{ source: 'local.png', path: 'res://local.png' }, { source: 'remote/page.png', path: 'res://remote/page.png' }, { source: 'models/model.gltf', path: 'res://models/model.gltf' }],
-      remote: { dirs: [{ dir: 'remote' }] },
+      remote: { dirs: [{ dir: 'remote' }, { dir: 'hao2d/vat-remote' }] },
     }));
     const result = spawnSync(process.execPath, ['tools/asset-pipeline/pipeline.mjs', '--assets', assets, '--web-public', pub], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
@@ -91,6 +101,18 @@ test('exports local, remote and Hao2D PNGs as ASTC without modifying sources', a
     assert.equal((await readFile(path.join(pub, 'assets/models', model.images[0].uri))).readUInt32LE(0), 0x5ca1ab13);
     const manifest = JSON.parse(await readFile(path.join(pub, 'assets/remote.json'), 'utf8'));
     assert.match(manifest.entries['res://remote/page.png'].url, /\.astc$/);
+    for (const suffix of ['pos', 'color']) {
+      const file = `pose_vat_${suffix}.png`;
+      const local = `hao2d/vat-local/${file}`;
+      const remote = `hao2d/vat-remote/${file}`;
+      const remoteEntry = manifest.entries[`res://${remote}`];
+      assert.equal(remoteEntry.kind, 'binary');
+      assert.match(remoteEntry.url, /\.png$/);
+      assert.deepEqual(await readFile(path.join(pub, 'assets', local)), await readFile(path.join(assets, local)));
+      assert.deepEqual(await readFile(path.join(pub, 'remote', remoteEntry.url)), await readFile(path.join(assets, remote)));
+    }
+    assert.ok((await readdir(path.join(pub, 'assets/hao2d/vat-local'))).includes('page.png.astc'));
+    assert.match(manifest.entries['res://hao2d/vat-remote/page.png'].url, /\.astc$/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -9,6 +9,7 @@
  * 升级 three 大版本时，这份 vendored 文件要用同版本重新构建
  * （Hao2DEditor 里 `npm run build:runtimes`），避免两份 three 语义漂移。
  */
+import type { Hao2dVatFactory } from './hao2d-vat';
 import { createCppView, getHao2dCpp } from './hao2d-cpp';
 import { assertResPath } from '@haots/core';
 import { Group, SRGBColorSpace, type Object3D, type Texture } from 'three';
@@ -39,6 +40,7 @@ export interface Hao2dViewRuntime {
 }
 
 interface Hao2dRuntimeApi {
+  createVatInstanced?: Hao2dVatFactory;
   createView(input: {
     pages: Array<{ name: string; texture: Texture }>;
     skeText: string;

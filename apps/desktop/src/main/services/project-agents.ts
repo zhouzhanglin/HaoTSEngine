@@ -23,7 +23,7 @@ export async function regenerateProjectAgents(project: string, framework: string
   const withoutRules = previous.replace(/\n## 项目补充规则\s*\n\n(?:- \[项目规则\]\(docs\/PROJECT-RULES(?:-legacy-[\w-]+)?\.md\)\n?)+$/, '');
   const withoutLegacyLink = withoutRules.replace(/\n## 原项目约定\s*\n\n原有项目规则保存在 \[历史约定\]\(docs\/PROJECT-RULES-legacy-[^\n)]+\.md\)，请保留仍适用的项目规则并整理到本文件。\s*$/, '');
   if (withoutLegacyLink.trim() === template.trim()) stock = true;
-  for (const version of [16, 19, 20]) {
+  for (const version of [16, 19, 20, 21]) {
     const baseline = await read(path.join(templateDir, 'migrations', `AGENTS-v${version}.md`));
     if (baseline && withoutLegacyLink.trim() === render(baseline, name, slug).trim()) stock = true;
   }

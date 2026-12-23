@@ -1,6 +1,6 @@
 {
   "name": "haotsgame",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "private": true,
   "type": "module",
   "description": "HaoTSGame - 跨平台 TypeScript 游戏框架",
