@@ -478,6 +478,35 @@
       return resPath;
     }
 
+    function normalizeSliceBorder(border) {
+      if (!border || typeof border !== 'object') return null;
+      const left = Math.max(0, Number(border.left) || 0);
+      const right = Math.max(0, Number(border.right) || 0);
+      const top = Math.max(0, Number(border.top) || 0);
+      const bottom = Math.max(0, Number(border.bottom) || 0);
+      if (left <= 0 && right <= 0 && top <= 0 && bottom <= 0) return null;
+      return { left, right, top, bottom };
+    }
+
+    function resolveImageSlice(img) {
+      const own = normalizeSliceBorder(img?.spriteBorder);
+      if (own) return own;
+      const sprite = img?.sprite;
+      if (!sprite || typeof sprite !== 'string') return null;
+      const assets = host.getManifest?.()?.assets ?? [];
+      const rel = sprite.startsWith('res://') ? sprite.slice(6) : sprite;
+      const entry = assets.find((a) => a.path === sprite || a.source === rel);
+      return normalizeSliceBorder(entry?.notes?.nineSlice);
+    }
+
+    function applySlicedBorderWidth(sliceEl, slice, width, height) {
+      const hSum = slice.left + slice.right;
+      const vSum = slice.top + slice.bottom;
+      const sx = hSum > 0 && width < hSum ? Math.max(0, width) / hSum : 1;
+      const sy = vSum > 0 && height < vSum ? Math.max(0, height) / vSum : 1;
+      sliceEl.style.borderWidth = `${slice.top * sy}px ${slice.right * sx}px ${slice.bottom * sy}px ${slice.left * sx}px`;
+    }
+
     function imageAssetsList() {
       const imgs = [];
       for (const a of host.getManifest()?.assets ?? []) {
@@ -804,6 +833,10 @@
       el.style.top = `${isRoot ? rect.y : rect.y - parentY}px`;
       el.style.width = `${rect.width}px`;
       el.style.height = `${rect.height}px`;
+      const sliceEl = el.firstElementChild;
+      if (sliceEl && sliceEl._slice) {
+        applySlicedBorderWidth(sliceEl, sliceEl._slice, rect.width, rect.height);
+      }
       const sx = node.rect?.localScale?.x ?? 1;
       const sy = node.rect?.localScale?.y ?? 1;
       if (sx !== 1 || sy !== 1) {
@@ -967,19 +1000,38 @@
         if (img && img.enabled !== false) {
           const url = resToUrl(img.sprite);
           if (url) {
-            const imgEl = document.createElement('img');
-            imgEl.src = url;
-            imgEl.draggable = false;
-            imgEl.style.width = '100%';
-            imgEl.style.height = '100%';
-            imgEl.style.objectFit = img.preserveAspect ? 'contain' : 'fill';
-            imgEl.style.opacity = String(clamp(parseColor(img.color).a * alpha, 0, 1));
-            imgEl.style.pointerEvents = 'none';
-            if (img.imageType === 'Filled' && img.fillAmount !== undefined) {
-              const pct = clamp(Number(img.fillAmount), 0, 1) * 100;
-              imgEl.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+            const slice = (img.imageType === 'Sliced' || img.imageType === 'Tiled') ? resolveImageSlice(img) : null;
+            if (slice) {
+              const sliceEl = document.createElement('div');
+              sliceEl.className = 'ugui-sliced-img';
+              sliceEl._slice = slice;
+              sliceEl.style.position = 'absolute';
+              sliceEl.style.inset = '0';
+              sliceEl.style.boxSizing = 'border-box';
+              sliceEl.style.borderStyle = 'solid';
+              sliceEl.style.borderColor = 'transparent';
+              sliceEl.style.borderImageSource = `url("${url.replace(/["\\]/g, '\\$&')}")`;
+              sliceEl.style.borderImageSlice = `${slice.top} ${slice.right} ${slice.bottom} ${slice.left} fill`;
+              sliceEl.style.borderImageRepeat = img.imageType === 'Tiled' ? 'repeat' : 'stretch';
+              sliceEl.style.opacity = String(clamp(parseColor(img.color).a * alpha, 0, 1));
+              sliceEl.style.pointerEvents = 'none';
+              applySlicedBorderWidth(sliceEl, slice, rect.width, rect.height);
+              el.appendChild(sliceEl);
+            } else {
+              const imgEl = document.createElement('img');
+              imgEl.src = url;
+              imgEl.draggable = false;
+              imgEl.style.width = '100%';
+              imgEl.style.height = '100%';
+              imgEl.style.objectFit = img.preserveAspect ? 'contain' : 'fill';
+              imgEl.style.opacity = String(clamp(parseColor(img.color).a * alpha, 0, 1));
+              imgEl.style.pointerEvents = 'none';
+              if (img.imageType === 'Filled' && img.fillAmount !== undefined) {
+                const pct = clamp(Number(img.fillAmount), 0, 1) * 100;
+                imgEl.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+              }
+              el.appendChild(imgEl);
             }
-            el.appendChild(imgEl);
           } else {
             el.style.background = colorToCss(img.color ?? '#ffffff', alpha);
             if (img.imageType === 'Filled' && img.fillAmount !== undefined) {
