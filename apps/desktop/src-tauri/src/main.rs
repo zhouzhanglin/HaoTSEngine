@@ -109,16 +109,18 @@ fn main() {
             let node = service_dir.join(if cfg!(windows) { "node.exe" } else { "node" });
             let user_data = app.path().app_data_dir()?;
             let mut child = tauri::async_runtime::block_on(async {
-                Command::new(node)
-                    .arg(service_dir.join("service.cjs"))
+                let mut cmd = Command::new(node);
+                cmd.arg(service_dir.join("service.cjs"))
                     .env("HAOTS_DESKTOP_ROOT", framework.parent().unwrap())
                     .env("HAOTS_USER_DATA", user_data)
                     .env("HAOTS_FRAMEWORK_ROOT", &framework)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::inherit())
-                    .kill_on_drop(true)
-                    .spawn()
+                    .kill_on_drop(true);
+                #[cfg(windows)]
+                cmd.creation_flags(0x08000000);
+                cmd.spawn()
             })?;
             let input = child.stdin.take().unwrap();
             let output = child.stdout.take().unwrap();

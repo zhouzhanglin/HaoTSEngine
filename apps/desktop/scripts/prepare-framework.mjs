@@ -16,9 +16,10 @@
  *   node apps/desktop/scripts/prepare-framework.mjs --skip-node-modules   # 依赖由外部提供
  *   node apps/desktop/scripts/prepare-framework.mjs --out /tmp/framework
  */
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copyTree, makeProgressPrinter } from '../../../tools/lib/copy-tree.mjs';
@@ -37,10 +38,19 @@ const valueOf = (name, fallback) => {
 };
 const outDir = path.resolve(valueOf('--out', path.join(appDir, 'resources/framework')));
 const skipNodeModules = args.includes('--skip-node-modules');
+const targetPlatform = valueOf('--target-platform', process.env.HAOTS_TARGET_PLATFORM || process.platform);
+const targetArch = valueOf('--target-arch', process.env.HAOTS_TARGET_ARCH || process.arch);
+const isTargetWin = targetPlatform === 'win32' || targetPlatform === 'win';
 const nativeRunnerArg = valueOf('--native-runner', '');
-const defaultRunnerName = process.platform === 'win32' ? 'hao_runner.exe' : 'hao_runner';
-const nativeRunnerCandidates = ['build-astc', 'build'].map((dir) =>
-  path.resolve(root, '../HaoEngineCpp', dir, defaultRunnerName));
+const defaultRunnerName = isTargetWin ? 'hao_runner.exe' : 'hao_runner';
+const nativeRunnerCandidates = isTargetWin
+  ? [
+      path.join(appDir, 'resources/native-runners', `win-${targetArch}`, 'hao_runner.exe'),
+      ...['build-win', 'build-windows', 'build-astc', 'build'].map((dir) =>
+        path.resolve(root, '../HaoEngineCpp', dir, 'hao_runner.exe')),
+    ]
+  : ['build-astc', 'build'].map((dir) =>
+      path.resolve(root, '../HaoEngineCpp', dir, defaultRunnerName));
 const hasAstcSupport = async (file) =>
   existsSync(file) && (await readFile(file)).includes(Buffer.from('Cannot read ASTC texture'));
 /**
@@ -92,14 +102,73 @@ async function copyNodeModules() {
   const from = path.join(root, 'node_modules');
   if (!existsSync(from)) fail('缺少 node_modules/，请先在仓库根执行 npm install');
   await copyTree(from, path.join(outDir, 'node_modules'), {
-    filter: (rel) => !rel.startsWith('.cache') && !rel.startsWith('.bin/.cache'),
+    filter: (rel) => {
+      if (rel.startsWith('.cache') || rel.startsWith('.bin/.cache')) return false;
+      if (isTargetWin) {
+        if (rel.startsWith('@esbuild/darwin-') || rel.startsWith('@esbuild/.darwin-')) return false;
+        if (rel.startsWith('@rollup/rollup-darwin-') || rel.startsWith('@rollup/.rollup-darwin-')) return false;
+        if (rel === 'fsevents' || rel.startsWith('fsevents/')) return false;
+      }
+      return true;
+    },
     concurrency: 24,
     onProgress: makeProgressPrinter('node_modules', 2000),
   });
+  if (isTargetWin) {
+    await ensureWindowsNativeModules(path.join(outDir, 'node_modules'));
+  }
 }
 
+async function installNpmPackageFromCache(spec, destDir, cacheDir) {
+  if (existsSync(path.join(destDir, 'package.json'))) return;
+  await mkdir(cacheDir, { recursive: true });
+  const safeKey = spec.replace(/[@/]/g, '_');
+  const cachedDir = path.join(cacheDir, safeKey);
+  if (!existsSync(path.join(cachedDir, 'package.json'))) {
+    const temp = await mkdtemp(path.join(os.tmpdir(), 'haots-win-pkg-'));
+    try {
+      const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+      const packed = execFileSync(npmCmd, ['pack', spec, '--pack-destination', temp], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'inherit'],
+      }).trim().split(/\r?\n/).pop();
+      if (!packed) throw new Error(`npm pack 未返回压缩包文件名：${spec}`);
+      await rm(cachedDir, { recursive: true, force: true });
+      await mkdir(cachedDir, { recursive: true });
+      execFileSync('tar', ['-xzf', path.join(temp, packed), '--strip-components=1', '-C', cachedDir], { stdio: 'inherit' });
+    } finally {
+      await rm(temp, { recursive: true, force: true });
+    }
+  }
+  await rm(destDir, { recursive: true, force: true });
+  await mkdir(destDir, { recursive: true });
+  await copyTree(cachedDir, destDir, { concurrency: 8 });
+}
+
+async function ensureWindowsNativeModules(targetNodeModules) {
+  const cacheDir = path.join(appDir, 'resources/win-native-modules-cache');
+  const esbuildPkg = JSON.parse(await readFile(path.join(root, 'node_modules/esbuild/package.json'), 'utf8'));
+  const rollupPkg = JSON.parse(await readFile(path.join(root, 'node_modules/rollup/package.json'), 'utf8'));
+  const packages = [
+    {
+      spec: `@esbuild/win32-${targetArch}@${esbuildPkg.version}`,
+      dest: path.join(targetNodeModules, `@esbuild/win32-${targetArch}`),
+    },
+    {
+      spec: `@rollup/rollup-win32-${targetArch}-msvc@${rollupPkg.version}`,
+      dest: path.join(targetNodeModules, `@rollup/rollup-win32-${targetArch}-msvc`),
+    },
+  ];
+  for (const pkg of packages) {
+    console.log(`[prepare-framework] 补齐 Windows 原生依赖：${pkg.spec}`);
+    await installNpmPackageFromCache(pkg.spec, pkg.dest, cacheDir);
+  }
+}
 
 async function copyNativeRunner() {
+  const destDir = path.join(outDir, 'native-runner');
+  // 切换目标平台时清理旧平台残留运行器（避免把 macOS hao_runner 打进 Windows 包）
+  await rm(path.join(destDir, isTargetWin ? 'hao_runner' : 'hao_runner.exe'), { force: true });
   const candidates = nativeRunnerArg ? [path.resolve(nativeRunnerArg)] : nativeRunnerCandidates;
   let src = '';
   for (const candidate of candidates) {
@@ -107,10 +176,9 @@ async function copyNativeRunner() {
   }
   if (!src) {
     if (nativeRunnerArg) fail('指定的 native runner 缺少 ASTC 支持，请重新编译 HaoEngineCpp');
-    console.warn('[prepare-framework] 未找到支持 ASTC 的 native runner，请编译 HaoEngineCpp 后传 --native-runner');
+    console.warn(`[prepare-framework] 未找到支持 ASTC 的 ${defaultRunnerName}（${targetPlatform}/${targetArch}），已跳过内置`);
     return '';
   }
-  const destDir = path.join(outDir, 'native-runner');
   await mkdir(destDir, { recursive: true });
   const dest = path.join(destDir, path.basename(src));
   await copyFile(src, dest);
@@ -152,8 +220,8 @@ async function writeManifest(nativeRunnerRel = '') {
     version: pkg.version ?? '0.0.0',
     builtAt: new Date().toISOString(),
     nodeVersion: process.version,
-    platform: process.platform,
-    arch: process.arch,
+    platform: targetPlatform,
+    arch: targetArch,
     projectTemplate: 'tools/project-template',
     nativeRunner: nativeRunnerRel || undefined,
     entrypoints: {

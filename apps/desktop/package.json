@@ -13,10 +13,10 @@
     "service:build": "node scripts/build-service.mjs",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "prepare:framework": "node scripts/prepare-framework.mjs",
-    "package": "npm run build",
-    "package:mac": "npm run build",
-    "package:win": "npm run build",
-    "package:all": "npm run build",
+    "package": "node scripts/package-app.mjs mac",
+    "package:mac": "node scripts/package-app.mjs mac",
+    "package:win": "node scripts/package-app.mjs win",
+    "package:all": "node scripts/package-app.mjs all",
     "archive:framework": "node scripts/archive-framework.mjs"
   },
   "dependencies": {

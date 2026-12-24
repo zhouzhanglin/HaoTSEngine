@@ -12,3 +12,4 @@ src-tauri/target/
 src-tauri/resources/*
 !src-tauri/resources/.gitkeep
 resources/node-runtime-cache/
+resources/win-native-modules-cache/

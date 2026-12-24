@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
 import path from 'node:path';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { installNodeRuntime } from './node-runtime.mjs';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -13,5 +13,13 @@ await build({
   platform: 'node',
   format: 'cjs',
 });
-const node = path.join(resources, process.platform === 'win32' ? 'node.exe' : 'node');
-await installNodeRuntime(node, path.join(root, 'resources/node-runtime-cache'));
+const targetPlatform = process.env.HAOTS_TARGET_PLATFORM || process.platform;
+const targetArch = process.env.HAOTS_TARGET_ARCH || process.arch;
+const isWin = targetPlatform === 'win32' || targetPlatform === 'win';
+const node = path.join(resources, isWin ? 'node.exe' : 'node');
+const staleNode = path.join(resources, isWin ? 'node' : 'node.exe');
+await rm(staleNode, { force: true });
+await installNodeRuntime(node, path.join(root, 'resources/node-runtime-cache'), {
+  platform: targetPlatform,
+  arch: targetArch,
+});

@@ -5,10 +5,12 @@ import { copyFile, chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import os from 'node:os';
 import path from 'node:path';
 
-export async function installNodeRuntime(destination, cacheDir) {
+export async function installNodeRuntime(destination, cacheDir, options = {}) {
   const version = 'v26.12.1';
-  const platform = process.platform === 'win32' ? 'win' : process.platform;
-  const name = `node-${version}-${platform}-${process.arch}`;
+  const rawPlatform = options.platform || process.env.HAOTS_TARGET_PLATFORM || process.platform;
+  const arch = options.arch || process.env.HAOTS_TARGET_ARCH || process.arch;
+  const platform = rawPlatform === 'win32' || rawPlatform === 'win' ? 'win' : rawPlatform;
+  const name = `node-${version}-${platform}-${arch}`;
   const filename = `${name}.${platform === 'win' ? 'zip' : 'tar.gz'}`;
   const cached = path.join(cacheDir, name, platform === 'win' ? 'node.exe' : 'bin/node');
   if (!existsSync(cached)) {
@@ -29,5 +31,7 @@ export async function installNodeRuntime(destination, cacheDir) {
     }
   }
   await copyFile(cached, destination);
-  await chmod(destination, 0o755);
+  if (platform !== 'win') {
+    await chmod(destination, 0o755);
+  }
 }
