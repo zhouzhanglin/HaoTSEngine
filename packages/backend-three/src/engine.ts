@@ -1,10 +1,14 @@
 import { setAstcTextureSupport } from './platform';
+import { browserHttp } from './http';
+import { browserFiles } from './files';
 import * as THREE from 'three';
 import {
   DESIGN_RESOLUTION,
   getRuntimePlatform,
   normalizeOS,
   setRuntimePlatform,
+  setHttpTransport,
+  setGameFileStorage,
   EngineBase,
   NullPhysicsWorld,
   UGUIRoot,
@@ -111,6 +115,10 @@ export function createThreeEngine(options: ThreeEngineOptions = {}): ThreeEngine
   if (getRuntimePlatform().runtime === 'unknown') {
     const nav = (globalThis as { navigator?: { userAgent?: string } }).navigator;
     setRuntimePlatform({ runtime: 'web', os: normalizeOS(nav?.userAgent) });
+  }
+  if (getRuntimePlatform().runtime === 'web') {
+    setHttpTransport(browserHttp);
+    setGameFileStorage(browserFiles);
   }
   const container = options.container ?? document.body;
   const canvas = options.canvas ?? getThreePlatform().createCanvas();

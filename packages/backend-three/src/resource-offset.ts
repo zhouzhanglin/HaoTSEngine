@@ -32,7 +32,11 @@ export function decodeOffsetResource(buffer: ArrayBuffer): ArrayBuffer {
 
 /** UTF-8 decoding for hosts that do not provide TextDecoder. */
 export function decodeResourceText(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(decodeOffsetResource(buffer));
+  return decodeUtf8(decodeOffsetResource(buffer));
+}
+
+export function decodeUtf8(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
   if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(bytes);
   let result = '';
   for (let i = 0; i < bytes.length;) {

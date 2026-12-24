@@ -90,9 +90,13 @@ export interface WxApi {
     url: string;
     method?: string;
     dataType?: string;
-    success?: (result: { statusCode: number; data: any }) => void;
+    responseType?: 'text' | 'arraybuffer';
+    header?: Record<string, string>;
+    data?: string | ArrayBuffer;
+    timeout?: number;
+    success?: (result: { statusCode: number; data: any; header?: Record<string, string> }) => void;
     fail?: (error: { errMsg?: string }) => void;
-  }): void;
+  }): { abort(): void };
   getWindowInfo?(): WxWindowInfo;
   getSystemInfoSync?(): WxWindowInfo & { sdkVersion?: string; platform?: string };
   getStorageSync(key: string): any;

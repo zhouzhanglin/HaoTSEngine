@@ -1,4 +1,4 @@
-import { normalizeOS, setRuntimePlatform } from '@haots/core';
+import { normalizeOS, setRuntimePlatform, setHttpTransport, setGameFileStorage } from '@haots/core';
 import {
   DEFAULT_FONT_FAMILY,
   setThreePlatform,
@@ -6,7 +6,20 @@ import {
   type ThreePlatform,
 } from '@haots/backend-three/platform';
 
+import type { NativeAppPaths, NativeDirEntry, NativeFileStat } from './fs';
+import type {
+  AbortablePromise,
+  NativeDownloadOptions,
+  NativeDownloadResult,
+  NativeHttpRequestOptions,
+  NativeHttpResponse,
+} from './http';
+
 export interface NativeHostApi {
+  readonly persistentDataPath?: string;
+  readonly dataPath?: string;
+  readonly temporaryCachePath?: string;
+  readonly streamingAssetsPath?: string;
   getPlatform?(): string;
   gc?(): void;
   createCanvas(width?: number, height?: number): HTMLCanvasElement;
@@ -45,6 +58,27 @@ export interface NativeHostApi {
   storageHas(key: string): boolean;
   storageRemove(key: string): void;
   storageClear(prefix?: string): void;
+  fsGetPaths(): NativeAppPaths;
+  fsExists(path: string): boolean;
+  fsIsFile(path: string): boolean;
+  fsIsDirectory(path: string): boolean;
+  fsStat(path: string): NativeFileStat | null;
+  fsReadText(path: string): string | null;
+  fsReadBytes(path: string): ArrayBuffer | null;
+  fsWriteText(path: string, text: string): boolean;
+  fsWriteBytes(path: string, data: ArrayBuffer | ArrayBufferView): boolean;
+  fsAppendText(path: string, text: string): boolean;
+  fsAppendBytes(path: string, data: ArrayBuffer | ArrayBufferView): boolean;
+  fsCreateDir(path: string, recursive?: boolean): boolean;
+  fsDeleteFile(path: string): boolean;
+  fsDeleteDir(path: string, recursive?: boolean): boolean;
+  fsRemove(path: string, recursive?: boolean): boolean;
+  fsCopy(src: string, dst: string, overwrite?: boolean): boolean;
+  fsMove(src: string, dst: string, overwrite?: boolean): boolean;
+  fsListDir(path: string, recursive?: boolean): NativeDirEntry[] | null;
+  httpRequest(options: NativeHttpRequestOptions | string): AbortablePromise<NativeHttpResponse>;
+  httpDownload(url: string, saveToPath: string, options?: NativeDownloadOptions): AbortablePromise<NativeDownloadResult>;
+  httpCancel(id: number): void;
   physicsInit(gx: number, gy: number, gz: number): boolean;
   physicsCreateBody(params: Record<string, unknown>): number;
   physicsDestroyBody(handle: number): void;
@@ -120,6 +154,23 @@ export function installNativePlatform(options: { assetBase?: string } = {}): voi
 
   const host = getNativeHost();
   setRuntimePlatform({ runtime: 'native', os: normalizeOS(host.getPlatform?.()) });
+  setHttpTransport(options => host.httpRequest(options));
+  const gameFilePath = (name: string) => `${host.fsGetPaths().persistentDataPath}/haots-files/${name}`;
+  setGameFileStorage({
+    async read(name) {
+      const path = gameFilePath(name);
+      const value = host.fsReadBytes(path);
+      if (value === null && host.fsExists(path)) throw new Error(`Could not read ${name}`);
+      return value;
+    },
+    async write(name, data) {
+      if (!host.fsWriteBytes(gameFilePath(name), data)) throw new Error(`Could not write ${name}`);
+    },
+    async remove(name) {
+      const path = gameFilePath(name);
+      if (!host.fsDeleteFile(path) && host.fsExists(path)) throw new Error(`Could not remove ${name}`);
+    },
+  });
   const g = globalThis as { __HAOTS_ASSET_BASE__?: string };
   g.__HAOTS_ASSET_BASE__ = options.assetBase ?? 'assets';
 

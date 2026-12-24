@@ -1,4 +1,6 @@
-import { normalizeOS, setRuntimePlatform } from '@haots/core';
+import { normalizeOS, setRuntimePlatform, setHttpTransport, setGameFileStorage } from '@haots/core';
+import { weixinHttp } from './http';
+import { weixinFiles } from './files';
 import { installWxGameBridge } from './bridge';
 import * as THREE from 'three';
 import {
@@ -477,6 +479,8 @@ export function installWeixinPlatform(options: WeixinPlatformOptions = {}): void
   if (!platformDetected) {
     const info = getWx().getSystemInfoSync?.();
     setRuntimePlatform({ runtime: 'weixin', os: normalizeOS(info?.platform) });
+    setHttpTransport(weixinHttp);
+    setGameFileStorage(weixinFiles);
     installWxGameBridge();
     platformDetected = true;
   }

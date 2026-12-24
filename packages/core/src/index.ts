@@ -5,6 +5,11 @@
  * 游戏代码只允许 import 这个包，这是"一份代码双端运行"的唯一前提。
  */
 
+export { GameHttp, makeHttpResponse, setHttpTransport } from './http';
+export type { HttpOptions, HttpProgress, HttpResponse, HttpTask, HttpTransport } from './http';
+export { GameFiles, setGameFileStorage } from './files';
+export type { GameFileStorage } from './files';
+
 // 数学
 export type { Vec3Like, QuatLike, Mat4Like } from './math/types';
 export { Vec3 } from './math/vec3';

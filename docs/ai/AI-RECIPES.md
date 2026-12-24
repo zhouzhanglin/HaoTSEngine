@@ -88,6 +88,24 @@ if (os === 'ios') {
 
 ## 资源
 
+### HTTP 与本地文件
+
+在平台入口创建引擎后，从 `@haots/core` 导入 `GameHttp` 和 `GameFiles`。Web、微信和原生共用以下写法。
+
+```ts
+import { GameFiles, GameHttp } from '@haots/core';
+
+const profile = await GameHttp.getJson<{ name: string }>('https://api.example.com/profile');
+await GameHttp.postJson('https://api.example.com/score', { player: profile.name, score: 100 });
+const download = GameHttp.download('https://cdn.example.com/data.bin', 'data.bin');
+await download;
+const bytes = await GameFiles.read('data.bin');
+```
+
+`request`、`get`、`post` 和 `download` 返回带 `abort()` 的 Promise。普通请求返回 HTTP 状态和响应体，JSON 快捷方法与下载遇到非 2xx 状态会拒绝。微信普通请求由 `wx.request` 执行，应配置请求合法域名，进度和手动重定向由平台能力决定。Web 遵循 CORS。
+
+`GameFiles` 接收单个文件名，使用浏览器站点私有文件系统、微信用户目录或原生持久化目录。`GameHttp.download` 先将响应读入内存，再写入该目录。原生大文件可使用 `NativeHttp.download` 流式写入，包内资源继续通过 `res://` 加载。
+
 在 `assets/manifest.json` 登记资源，代码使用 `res://` 路径。使用 `engine.assets.loadTexture()` 等接口加载，使用完毕释放返回的句柄。场景作用域可通过 `trackAsset()` 接管句柄。资源生成运行 `npm run assets`。
 
 项目扩展放在 `extensions/src/`，游戏通过 `@project/<模块名>` 引用。项目配置和入口见项目内的 `docs/PROJECT-CONTEXT.md`。
