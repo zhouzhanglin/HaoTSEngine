@@ -139,7 +139,7 @@ export function ProjectOverview({
               <Action
                 icon={<UploadCloud size={15} />}
                 title="导出工程"
-                description="Web、微信小游戏、Native (C++)"
+                description="Web、微信、Windows / macOS、iOS、Android"
                 onClick={() => onNavigate('export')}
               />
               <Action
@@ -150,8 +150,8 @@ export function ProjectOverview({
               />
               <Action
                 icon={<RefreshCw size={15} />}
-                title="仅更新资源"
-                description="同步到所有已导出的工程，代码包不动"
+                title="同步资源与代码"
+                description="增量同步有变化的资源，并重打所有导出工程的代码包"
                 loading={busy}
                 onClick={() => void syncAssets()}
               />

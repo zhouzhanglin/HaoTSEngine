@@ -109,6 +109,36 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
       );
       const args = ['--game-dir', project.gameDir, '--out', outDir, '--framework', framework];
       await runTask(framework, `导出 Native：${name}`, 'build-native.mjs', args);
+    } else if (req.type === 'windows' || req.type === 'macos') {
+      await runTask(
+        framework,
+        '生成项目资源',
+        'asset-pipeline/pipeline.mjs',
+        pipelineArgs(project, { webPublic }),
+      );
+      const args = [
+        '--platform',
+        req.type,
+        '--game-dir',
+        project.gameDir,
+        '--out',
+        outDir,
+        '--framework',
+        framework,
+        '--name',
+        name,
+      ];
+      if (req.type === 'macos') {
+        if (req.arch) args.push('--arch', req.arch);
+        if (req.bundleId) args.push('--bundle-id', req.bundleId);
+      }
+      if (settings.cppEngineDir) args.push('--cpp-engine', settings.cppEngineDir);
+      await runTask(
+        framework,
+        req.type === 'windows' ? `导出 Windows 绿色版：${name}` : `导出 macOS 绿色版：${name}`,
+        'export-desktop-portable.mjs',
+        args,
+      );
     } else if (req.type === 'ios') {
       await runTask(
         framework,
@@ -172,8 +202,16 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
   }
 
   const safeAppName = name.replace(/[^A-Za-z0-9_-]/g, '') || 'HaoGame';
+  const portableAppName = name.trim().replace(/[\\/:*?"<>|]/g, '_') || 'HaoGame';
   const expectedApk = req.type === 'android' && req.buildApk ? path.join(outDir, `${safeAppName}-debug.apk`) : '';
   const apkPath = expectedApk && existsSync(expectedApk) ? expectedApk : undefined;
+  const expectedApp =
+    req.type === 'windows'
+      ? path.join(outDir, `${portableAppName}.exe`)
+      : req.type === 'macos'
+        ? path.join(outDir, `${portableAppName}.app`)
+        : '';
+  const appPath = expectedApp && existsSync(expectedApp) ? expectedApp : undefined;
 
   const digest = await digestDirectory(project.assetsDir, settings.digestMode);
   const now = new Date().toISOString();
@@ -196,6 +234,8 @@ export async function createExport(projectId: string, req: CreateExportReq): Pro
       minSdk: req.minSdk,
       targetSdk: req.targetSdk,
       apkPath,
+      arch: req.type === 'macos' ? (req.arch ?? 'universal') : req.type === 'windows' ? 'x64' : undefined,
+      appPath,
     },
   };
   await addExport(projectId, record);
@@ -233,74 +273,108 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
   }
 
   // 同步变化的资源，各平台共用同一次生成结果。
+  const assetFailedIds = new Set<string>();
   if (pending.length > 0) {
-    const needsWebPublic = pending.some((item) => ['web', 'weixin', 'native', 'ios', 'android'].includes(item.type));
+    const needsWebPublic = pending.some((item) =>
+      ['web', 'weixin', 'native', 'windows', 'macos', 'ios', 'android'].includes(item.type),
+    );
     await runTask(framework, '同步项目资源', 'asset-pipeline/pipeline.mjs', pipelineArgs(project, {
       webPublic: needsWebPublic ? path.join(project.gameDir, 'public') : undefined,
     }));
 
     for (const item of pending) {
       const dir = exportDirOf(project, item);
-      if (item.type === 'web') {
-        await runTask(framework, `更新 Web 资源：${item.name}`, 'build-web.mjs', [
-          '--game-dir',
-          project.gameDir,
-          '--out',
-          dir,
-          '--framework',
-          framework,
-          '--assets-only',
-        ]);
-      } else if (item.type === 'weixin') {
-        await runTask(framework, `更新微信资源：${item.name}`, 'build-weixin.mjs', [
-          '--game-dir',
-          project.gameDir,
-          '--out',
-          dir,
-          '--framework',
-          framework,
-          '--assets-only',
-        ]);
-      } else if (item.type === 'native') {
-        await runTask(framework, `更新 Native 资源：${item.name}`, 'build-native.mjs', [
-          '--game-dir',
-          project.gameDir,
-          '--out',
-          dir,
-          '--framework',
-          framework,
-          '--assets-only',
-        ]);
-      } else if (item.type === 'ios') {
-        await runTask(framework, `更新 iOS 资源：${item.name}`, 'export-ios-project.mjs', [
-          '--game-dir',
-          project.gameDir,
-          '--out',
-          dir,
-          '--framework',
-          framework,
-          '--assets-only',
-        ]);
-      } else if (item.type === 'android') {
-        await runTask(framework, `更新 Android 资源：${item.name}`, 'export-android-project.mjs', [
-          '--game-dir',
-          project.gameDir,
-          '--out',
-          dir,
-          '--framework',
-          framework,
-          '--assets-only',
-        ]);
-
-      } else {
-        throw new Error(`不支持的导出类型：${String(item.type)}`);
+      try {
+        if (item.type === 'web') {
+          const args = [
+            '--game-dir',
+            project.gameDir,
+            '--out',
+            dir,
+            '--framework',
+            framework,
+            '--assets-only',
+          ];
+          if (item.meta?.base) args.push('--base', item.meta.base);
+          await runTask(framework, `更新 Web 资源：${item.name}`, 'build-web.mjs', args);
+        } else if (item.type === 'weixin') {
+          const args = [
+            '--game-dir',
+            project.gameDir,
+            '--out',
+            dir,
+            '--framework',
+            framework,
+            '--assets-only',
+          ];
+          if (item.meta?.cdn) args.push('--cdn', item.meta.cdn);
+          if (item.meta?.appid) args.push('--appid', item.meta.appid);
+          await runTask(framework, `更新微信资源：${item.name}`, 'build-weixin.mjs', args);
+        } else if (item.type === 'native') {
+          await runTask(framework, `更新 Native 资源：${item.name}`, 'build-native.mjs', [
+            '--game-dir',
+            project.gameDir,
+            '--out',
+            dir,
+            '--framework',
+            framework,
+            '--assets-only',
+          ]);
+        } else if (item.type === 'windows' || item.type === 'macos') {
+          await runTask(
+            framework,
+            item.type === 'windows' ? `更新 Windows 绿色版资源：${item.name}` : `更新 macOS 绿色版资源：${item.name}`,
+            'export-desktop-portable.mjs',
+            [
+              '--platform',
+              item.type,
+              '--game-dir',
+              project.gameDir,
+              '--out',
+              dir,
+              '--framework',
+              framework,
+              '--assets-only',
+            ],
+          );
+        } else if (item.type === 'ios') {
+          await runTask(framework, `更新 iOS 资源：${item.name}`, 'export-ios-project.mjs', [
+            '--game-dir',
+            project.gameDir,
+            '--out',
+            dir,
+            '--framework',
+            framework,
+            '--assets-only',
+          ]);
+        } else if (item.type === 'android') {
+          await runTask(framework, `更新 Android 资源：${item.name}`, 'export-android-project.mjs', [
+            '--game-dir',
+            project.gameDir,
+            '--out',
+            dir,
+            '--framework',
+            framework,
+            '--assets-only',
+          ]);
+        } else {
+          throw new Error(`不支持的导出类型：${String(item.type)}`);
+        }
+      } catch (error) {
+        assetFailedIds.add(item.id);
+        results.push({
+          task: fakeTask(`${item.name}：资源同步失败 - ${(error as Error).message}`, false),
+          record: item,
+        });
       }
     }
   }
 
   // 2) 代码：每次都重打，保证「只改了代码点同步」也能生效
   const syncedAt = new Date().toISOString();
+  const succeededIds = new Set<string>();
   for (const item of present) {
+    if (assetFailedIds.has(item.id)) continue;
     try {
       await runCodeSync(framework, project, projectId, item);
     } catch (error) {
@@ -310,6 +384,7 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
       });
       continue;
     }
+    succeededIds.add(item.id);
     const resourceChanged = pending.includes(item);
     results.push({
       task: fakeTask(
@@ -321,7 +396,7 @@ export async function syncAssets(projectId: string, req?: SyncAssetsReq): Promis
 
   const latest = await readProject(projectId);
   const updatedExports = latest.exports.map((item) => {
-    if (!present.some((entry) => entry.id === item.id)) return item;
+    if (!succeededIds.has(item.id)) return item;
     return { ...item, lastAssetSyncAt: syncedAt, assetDigest: digest, assetPipelineVersion: ASSET_PIPELINE_VERSION };
   });
   await writeProject({ ...latest, exports: updatedExports });
@@ -352,6 +427,24 @@ async function runCodeSync(
   } else if (item.type === 'native') {
     const args = ['--game-dir', project.gameDir, '--out', dir, '--framework', framework, '--code-only'];
     await runTask(framework, `更新 Native 代码：${item.name}`, 'build-native.mjs', args);
+  } else if (item.type === 'windows' || item.type === 'macos') {
+    const args = [
+      '--platform',
+      item.type,
+      '--game-dir',
+      project.gameDir,
+      '--out',
+      dir,
+      '--framework',
+      framework,
+      '--code-only',
+    ];
+    await runTask(
+      framework,
+      item.type === 'windows' ? `更新 Windows 绿色版代码：${item.name}` : `更新 macOS 绿色版代码：${item.name}`,
+      'export-desktop-portable.mjs',
+      args,
+    );
   } else if (item.type === 'ios') {
     const args = ['--game-dir', project.gameDir, '--out', dir, '--framework', framework, '--code-only'];
     await runTask(framework, `更新 iOS 代码：${item.name}`, 'export-ios-project.mjs', args);

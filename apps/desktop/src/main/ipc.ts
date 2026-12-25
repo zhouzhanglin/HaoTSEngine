@@ -64,6 +64,8 @@ async function pipelineTargets(projectId: string, exportIds?: string[]) {
         item.type === 'web' ||
         item.type === 'weixin' ||
         item.type === 'native' ||
+        item.type === 'windows' ||
+        item.type === 'macos' ||
         item.type === 'ios' ||
         item.type === 'android',
     )
@@ -116,8 +118,14 @@ export function registerIpcHandlers(getWindow: WindowGetter): void {
       Array.isArray(exportIds) ? exportIds.filter((item): item is string => typeof item === 'string') : undefined,
     );
     const framework = frameworkRoot();
-    const args = ['--assets', targets.project.assetsDir];
-    if (targets.webPublic) args.push('--web-public', targets.webPublic);
+    const args = [
+      '--assets',
+      targets.project.assetsDir,
+      '--library',
+      path.join(targets.project.dir, 'library'),
+      '--web-public',
+      targets.webPublic ?? path.join(targets.project.gameDir, 'public'),
+    ];
     const result = await tasks.start({
       label: '运行资源管线',
       script: path.join(framework, 'tools/asset-pipeline/pipeline.mjs'),

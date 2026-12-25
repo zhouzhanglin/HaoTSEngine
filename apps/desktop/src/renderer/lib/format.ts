@@ -34,6 +34,8 @@ export const TYPE_LABEL: Record<string, string> = {
   web: 'Web',
   weixin: '微信',
   native: 'Native',
+  windows: 'Windows',
+  macos: 'macOS',
   ios: 'iOS',
   android: 'Android',
 };
@@ -42,6 +44,8 @@ export const TYPE_TONE: Record<string, string> = {
   web: 'text-accent-cyan border-accent-cyan/30 bg-accent-cyan/10',
   weixin: 'text-ok border-ok/30 bg-ok/10',
   native: 'text-warn border-warn/30 bg-warn/10',
+  windows: 'text-[#38BDF8] border-[#38BDF8]/30 bg-[#38BDF8]/10',
+  macos: 'text-[#C084FC] border-[#C084FC]/30 bg-[#C084FC]/10',
   ios: 'text-[#60A5FA] border-[#60A5FA]/30 bg-[#60A5FA]/10',
   android: 'text-[#34D399] border-[#34D399]/30 bg-[#34D399]/10',
 };

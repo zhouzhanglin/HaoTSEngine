@@ -1,6 +1,6 @@
 /** 主进程 / preload / 渲染进程共用的数据契约。 */
 
-export type ExportType = 'web' | 'weixin' | 'native' | 'ios' | 'android';
+export type ExportType = 'web' | 'weixin' | 'native' | 'windows' | 'macos' | 'ios' | 'android';
 export type DigestMode = 'fast' | 'sha1';
 export type LogStream = 'stdout' | 'stderr' | 'system';
 
@@ -26,6 +26,8 @@ export interface ExportRecord {
     minSdk?: number;
     targetSdk?: number;
     apkPath?: string;
+    arch?: 'universal' | 'arm64' | 'x64';
+    appPath?: string;
   };
 }
 
@@ -125,7 +127,9 @@ export interface CreateExportReq {
   cdn?: string;
   appid?: string;
   withBundle?: boolean;
-  /** iOS 导出配置 */
+  /** macOS / Windows 绿色版导出配置 */
+  arch?: 'universal' | 'arm64' | 'x64';
+  /** iOS / macOS 导出配置 */
   bundleId?: string;
   deploymentTarget?: string;
   /** Android 导出配置 */

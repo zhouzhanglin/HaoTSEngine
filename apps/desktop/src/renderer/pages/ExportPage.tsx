@@ -1,4 +1,4 @@
-import { ExternalLink, FolderSearch, FolderUp, Package, Play, RefreshCw, Trash2, UploadCloud, Zap } from 'lucide-react';
+import { ExternalLink, FolderSearch, FolderUp, Package, RefreshCw, Trash2, UploadCloud, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ExportType, ProjectRecord } from '../../shared/types';
 import { Badge, Button, Field, Input, Modal, SectionTitle, Segmented, Spinner } from '../components/ui';
@@ -8,15 +8,25 @@ import { api, errorMessage } from '../lib/ipc';
 const TYPES: Array<{ value: ExportType; label: string }> = [
   { value: 'web', label: 'Web' },
   { value: 'weixin', label: '微信小游戏' },
-  { value: 'native', label: 'Native (C++)' },
+  { value: 'windows', label: 'Windows 绿色版' },
+  { value: 'macos', label: 'macOS 绿色版' },
   { value: 'ios', label: 'iOS (Xcode)' },
   { value: 'android', label: 'Android (Studio)' },
+];
+
+type MacArch = 'universal' | 'arm64' | 'x64';
+
+const MAC_ARCH_OPTIONS: Array<{ value: MacArch; label: string }> = [
+  { value: 'universal', label: 'Universal' },
+  { value: 'arm64', label: 'Apple Silicon' },
+  { value: 'x64', label: 'Intel x64' },
 ];
 
 interface FormState {
   web: { name: string; base: string };
   weixin: { name: string; cdn: string; appid: string };
-  native: { name: string };
+  windows: { name: string };
+  macos: { name: string; bundleId: string; arch: MacArch };
   ios: { name: string; bundleId: string; deploymentTarget: string };
   android: { name: string; packageId: string; minSdk: string; targetSdk: string; buildApk: boolean };
 }
@@ -28,13 +38,13 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
   const [forms, setForms] = useState<FormState>({
     web: { name: 'web-v1', base: '' },
     weixin: { name: 'weixin-v1', cdn: '', appid: '' },
-    native: { name: 'native-v1' },
+    windows: { name: 'win-v1' },
+    macos: { name: 'mac-v1', bundleId: 'com.haots.game', arch: 'universal' },
     ios: { name: 'ios-v1', bundleId: 'com.haots.game', deploymentTarget: '16.0' },
     android: { name: 'android-v1', packageId: 'com.haots.game', minSdk: '24', targetSdk: '34', buildApk: false },
   });
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [runningId, setRunningId] = useState<string | null>(null);
   const [buildingApkId, setBuildingApkId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -58,7 +68,9 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
       .get()
       .then((settings) => {
         if (settings.defaultExportRoot) setOutRoot((current) => current || settings.defaultExportRoot);
-        if (settings.exportTab) setType(settings.exportTab);
+        if (settings.exportTab && TYPES.some((item) => item.value === settings.exportTab)) {
+          setType(settings.exportTab);
+        }
       })
       .catch(() => {});
   }, []);
@@ -90,12 +102,30 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
           cdn: forms.weixin.cdn.trim() || undefined,
           appid: forms.weixin.appid.trim() || undefined,
         });
-      } else if (type === 'native') {
-        await api.exports.create(projectId, {
+      } else if (type === 'windows') {
+        const res = await api.exports.create(projectId, {
           type,
-          name: forms.native.name.trim(),
+          name: forms.windows.name.trim(),
           outRoot: outRoot.trim() || undefined,
         });
+        if (res.record?.meta?.appPath) {
+          setMessage(`Windows 绿色版导出完成：${res.record.meta.appPath}`);
+          await load();
+          return;
+        }
+      } else if (type === 'macos') {
+        const res = await api.exports.create(projectId, {
+          type,
+          name: forms.macos.name.trim(),
+          outRoot: outRoot.trim() || undefined,
+          bundleId: forms.macos.bundleId.trim() || undefined,
+          arch: forms.macos.arch,
+        });
+        if (res.record?.meta?.appPath) {
+          setMessage(`macOS 绿色版导出完成：${res.record.meta.appPath}`);
+          await load();
+          return;
+        }
       } else if (type === 'ios') {
         await api.exports.create(projectId, {
           type,
@@ -156,20 +186,6 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
       setError(errorMessage(syncError));
     } finally {
       setSyncing(false);
-    }
-  }
-
-  async function runNative(exportId: string, name: string): Promise<void> {
-    setRunningId(exportId);
-    setError('');
-    setMessage('');
-    try {
-      const info = await api.exports.runNative(projectId, exportId);
-      setMessage(`已启动原生窗口：${name}${info.pid ? `（PID ${info.pid}）` : ''}`);
-    } catch (runError) {
-      setError(errorMessage(runError));
-    } finally {
-      setRunningId(null);
     }
   }
 
@@ -303,13 +319,38 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
             </>
           ) : null}
 
-          {type === 'native' ? (
-            <Field label="工程名" hint="输出 game.js + assets/ + remote/，可直接交给 HaoEngineCpp 运行">
+          {type === 'windows' ? (
+            <Field label="应用名 / 目录名" hint="生成 <名称>.exe 与相邻 bundle/ 目录，压缩后解压即可双击运行">
               <Input
-                value={forms.native.name}
-                onChange={(event) => setForms({ ...forms, native: { ...forms.native, name: event.target.value } })}
+                value={forms.windows.name}
+                onChange={(event) => setForms({ ...forms, windows: { ...forms.windows, name: event.target.value } })}
               />
             </Field>
+          ) : null}
+
+          {type === 'macos' ? (
+            <>
+              <Field label="应用名 / 目录名" hint="生成独立 <名称>.app，游戏包已内嵌到 Resources/bundle，双击直接运行">
+                <Input
+                  value={forms.macos.name}
+                  onChange={(event) => setForms({ ...forms, macos: { ...forms.macos, name: event.target.value } })}
+                />
+              </Field>
+              <Field label="Bundle ID（可选）" hint="写入 Info.plist 的 CFBundleIdentifier，例如 com.yourteam.mygame">
+                <Input
+                  value={forms.macos.bundleId}
+                  placeholder="com.haots.game"
+                  onChange={(event) => setForms({ ...forms, macos: { ...forms.macos, bundleId: event.target.value } })}
+                />
+              </Field>
+              <Field label="目标架构" hint="Universal 会合并 arm64 + x64（若本地仅有单架构则自动回退）">
+                <Segmented
+                  value={forms.macos.arch}
+                  options={MAC_ARCH_OPTIONS}
+                  onChange={(arch) => setForms({ ...forms, macos: { ...forms.macos, arch } })}
+                />
+              </Field>
+            </>
           ) : null}
 
           {type === 'ios' ? (
@@ -413,13 +454,15 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
           <p className="text-[11px] leading-relaxed text-[#5C6B7A]">
             {type === 'weixin'
                 ? '会重新打包主包、物理分包与资源分包，并校验 4MB / 30MB 包体上限。'
-                : type === 'native'
-                  ? '打包为精简 IIFE（剥离 three.js 与 rapier.wasm）并复制资源，可一键用 HaoEngineCpp 原生窗口运行，或拷贝到 Android / iOS 工程。'
-                  : type === 'ios'
-                    ? '生成完整 iOS Xcode 工程（SDL2 + GLES 3.0 + QuickJS 无 JIT + Jolt），打开 Xcode 选 Team 即可真机运行；后续改代码点「同步」只更新 bundle。'
-                    : type === 'android'
-                      ? '生成完整 Android Studio 工程（已内置预编译 Release 版 arm64-v8a libmain.so，无需 NDK / CMake），可直接用 Android Studio 打开或点「生成 APK」秒级打包；后续改代码点「同步」只更新 assets/bundle。'
-                      : '会打包 game_<hash>.js 与全 hash 资源目录，可直接静态托管或丢到 CDN。'}
+                : type === 'windows'
+                  ? '生成免安装 Windows x64 绿色版（<应用名>.exe + bundle/），无需安装器，分发整个目录给玩家双击 .exe 即可运行；后续改代码点「同步」只更新 bundle。'
+                  : type === 'macos'
+                    ? '生成免安装 macOS .app 应用包（已内置 Resources/bundle 与 ad-hoc 签名），双击即可直接运行；后续改代码点「同步」只更新内部 bundle。'
+                    : type === 'ios'
+                      ? '生成完整 iOS Xcode 工程（SDL2 + GLES 3.0 + QuickJS 无 JIT + Jolt），打开 Xcode 选 Team 即可真机运行；后续改代码点「同步」只更新 bundle。'
+                      : type === 'android'
+                        ? '生成完整 Android Studio 工程（已内置预编译 Release 版 arm64-v8a libmain.so，无需 NDK / CMake），可直接用 Android Studio 打开或点「生成 APK」秒级打包；后续改代码点「同步」只更新 assets/bundle。'
+                        : '会打包 game_<hash>.js 与全 hash 资源目录，可直接静态托管或丢到 CDN。'}
           </p>
         </div>
 
@@ -472,16 +515,16 @@ export function ExportPage({ projectId }: { projectId: string }): JSX.Element {
                       {item.meta?.appid ? <span>appid {item.meta.appid}</span> : null}
                       {item.meta?.bundleId ? <span>bundleId {item.meta.bundleId}</span> : null}
                       {item.meta?.packageId ? <span>package {item.meta.packageId}</span> : null}
+                      {item.meta?.arch ? <span>arch {item.meta.arch}</span> : null}
                       <div className="ml-auto flex items-center gap-1">
-                        {item.type === 'native' ? (
+                        {(item.type === 'windows' || item.type === 'macos') && item.meta?.appPath ? (
                           <Button
                             variant="ghost"
                             className="h-7 border-ok/35 bg-ok/10 px-2 text-[11px] text-ok hover:border-ok/60 hover:bg-ok/20"
-                            icon={<Play size={11} />}
-                            loading={runningId === item.id}
-                            onClick={() => void runNative(item.id, item.name)}
+                            icon={<ExternalLink size={11} />}
+                            onClick={() => void api.shell.showItemInFolder(item.meta!.appPath!)}
                           >
-                            运行
+                            {item.type === 'windows' ? '定位 EXE' : '定位 .app'}
                           </Button>
                         ) : null}
                         {item.type === 'ios' ? (

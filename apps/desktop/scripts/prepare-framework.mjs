@@ -186,6 +186,28 @@ async function copyNativeRunner() {
   return `native-runner/${path.basename(src)}`;
 }
 
+async function copyPortableRunners() {
+  const srcRoot = path.join(appDir, 'resources/native-runners');
+  if (!existsSync(srcRoot)) return;
+  const targets = [
+    ['mac-arm64', 'hao_runner'],
+    ['mac-x64', 'hao_runner'],
+    ['win-x64', 'hao_runner.exe'],
+  ];
+  let count = 0;
+  for (const [key, exeName] of targets) {
+    const src = path.join(srcRoot, key, exeName);
+    if (!existsSync(src)) continue;
+    const destDir = path.join(outDir, 'native-runners', key);
+    await mkdir(destDir, { recursive: true });
+    await copyFile(src, path.join(destDir, exeName));
+    count += 1;
+  }
+  if (count > 0) {
+    console.log(`[prepare-framework] 已内置桌面绿色版运行器（${count} 份）：${path.join(outDir, 'native-runners')}`);
+  }
+}
+
 async function copyIosTemplate() {
   const src = path.resolve(root, '../HaoEngineCpp/platforms/ios/ios-template');
   if (
@@ -230,6 +252,7 @@ async function writeManifest(nativeRunnerRel = '') {
       buildWeb: 'tools/build-web.mjs',
       buildWeixin: 'tools/build-weixin.mjs',
       buildNative: 'tools/build-native.mjs',
+      exportDesktopPortable: 'tools/export-desktop-portable.mjs',
       exportIos: 'tools/export-ios-project.mjs',
       exportAndroid: 'tools/export-android-project.mjs',
       exportWorkspace: 'tools/export-workspace.mjs',
@@ -284,6 +307,7 @@ async function main() {
   execFileSync(process.execPath, [path.join(root, 'tools/generate-ai-api.mjs'), apiDir], { stdio: 'inherit' });
   if (!skipNodeModules) await copyNodeModules();
   const nativeRunnerRel = await copyNativeRunner();
+  await copyPortableRunners();
   await copyIosTemplate();
   await copyAndroidTemplate();
 
