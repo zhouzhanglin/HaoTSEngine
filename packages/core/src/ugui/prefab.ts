@@ -76,6 +76,10 @@ export interface UGUICanvasSpec extends UGUIComponentSpecBase {
   sortOrder?: number;
   overrideSorting?: boolean;
   planeDistance?: number;
+  worldPosition?: { x?: number; y?: number; z?: number };
+  worldEuler?: { x?: number; y?: number; z?: number };
+  worldSize?: { width?: number; height?: number };
+  worldDepthTest?: boolean;
 }
 
 export interface UGUICanvasScalerSpec extends UGUIComponentSpecBase {
@@ -492,6 +496,21 @@ function attachComponent(obj: UGUIObject, spec: UGUIComponentSpec, refs: Deferre
       if (spec.sortOrder !== undefined) c.sortOrder = spec.sortOrder;
       if (spec.overrideSorting !== undefined) c.overrideSorting = spec.overrideSorting;
       if (spec.planeDistance !== undefined) c.planeDistance = spec.planeDistance;
+      if (spec.worldPosition) {
+        if (spec.worldPosition.x !== undefined) c.worldPosition.x = spec.worldPosition.x;
+        if (spec.worldPosition.y !== undefined) c.worldPosition.y = spec.worldPosition.y;
+        if (spec.worldPosition.z !== undefined) c.worldPosition.z = spec.worldPosition.z;
+      }
+      if (spec.worldEuler) {
+        if (spec.worldEuler.x !== undefined) c.worldEuler.x = spec.worldEuler.x;
+        if (spec.worldEuler.y !== undefined) c.worldEuler.y = spec.worldEuler.y;
+        if (spec.worldEuler.z !== undefined) c.worldEuler.z = spec.worldEuler.z;
+      }
+      if (spec.worldSize) {
+        if (spec.worldSize.width !== undefined) c.worldSize.width = spec.worldSize.width;
+        if (spec.worldSize.height !== undefined) c.worldSize.height = spec.worldSize.height;
+      }
+      if (spec.worldDepthTest !== undefined) c.worldDepthTest = spec.worldDepthTest;
       created = obj.addComponent(c);
       break;
     }
@@ -1002,6 +1021,7 @@ function serializeComponent(comp: UGUIComponent, root: UGUIObject): UGUIComponen
   const base = comp.enabled ? {} : { enabled: false };
 
   if (comp instanceof Canvas) {
+    const isWorld = comp.renderMode === 'WorldSpace';
     return {
       type: 'Canvas',
       ...base,
@@ -1009,6 +1029,14 @@ function serializeComponent(comp: UGUIComponent, root: UGUIObject): UGUIComponen
       sortOrder: comp.sortOrder,
       ...(comp.overrideSorting ? { overrideSorting: true } : {}),
       ...(comp.planeDistance !== 100 ? { planeDistance: comp.planeDistance } : {}),
+      ...(isWorld
+        ? {
+            worldPosition: { ...comp.worldPosition },
+            worldEuler: { ...comp.worldEuler },
+            worldSize: { ...comp.worldSize },
+            ...(comp.worldDepthTest ? { worldDepthTest: true } : {}),
+          }
+        : {}),
     };
   }
   if (comp instanceof CanvasScaler) {

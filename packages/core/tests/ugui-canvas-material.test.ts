@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  Button,
   Canvas,
   Dropdown,
   Image,
@@ -144,23 +145,149 @@ describe('Canvas 渲染模式', () => {
     expect(renderer.updated).toHaveLength(0);
   });
 
-  it('WorldSpace 3D 摆放下发', () => {
+  it('WorldSpace 3D 摆放下发（含 worldDepthTest 与预制体序列化）', () => {
     const { renderer, root, canvas } = createRoot();
     const canvasComp = canvas.getComponent(Canvas)!;
     canvasComp.renderMode = 'WorldSpace';
     canvasComp.worldPosition = { x: 1, y: 2, z: 3 };
     canvasComp.worldEuler = { x: 0, y: 90, z: 0 };
     canvasComp.worldSize = { width: 4, height: 2 };
+    canvasComp.worldDepthTest = true;
     root.update(0);
 
     expect(renderer.created.find((entry) => entry.id === canvas.id)?.canvas).toMatchObject({
       renderMode: 'WorldSpace',
+      worldDepthTest: true,
       world: {
         position: { x: 1, y: 2, z: 3 },
         rotation: { x: 0, y: 90, z: 0 },
         size: { width: 4, height: 2 },
       },
     });
+  });
+
+  it('多 WorldSpace 面板与 2D Overlay 共存点击：Overlay 优先，多个 3D 面板近者优先', () => {
+    const input = new InputState();
+    input.viewport.width = 640;
+    input.viewport.height = 360;
+    const hitsMap = new Map<number, { x: number; y: number; distance: number }>();
+    const renderer = {
+      createNode() {},
+      moveNode() {},
+      updateNode() {},
+      removeNode() {},
+      clear() {},
+      dispose() {},
+      hitTestWorldCanvas(canvasId: number) {
+        return hitsMap.get(canvasId) ?? null;
+      },
+    };
+    const root = new UGUIRoot(renderer, { input, viewport: { width: 640, height: 360 } });
+
+    const overlayCanvas = root.createCanvas('OverlayHUD');
+    const hudBtnObj = root.create('HudBtn', overlayCanvas);
+    place(hudBtnObj, 0, 0, 100, 50);
+    hudBtnObj.addComponent(new Image());
+    const hudBtn = hudBtnObj.addComponent(new Button());
+    let hudClicks = 0;
+    hudBtn.onClick.addListener(() => { hudClicks += 1; });
+
+    const farCanvas = root.createCanvas('FarPanel');
+    farCanvas.getComponent(Canvas)!.renderMode = 'WorldSpace';
+    farCanvas.getComponent(Canvas)!.worldDepthTest = true;
+    const farBtnObj = root.create('FarBtn', farCanvas);
+    place(farBtnObj, 0, 0, 200, 100);
+    farBtnObj.addComponent(new Image());
+    const farBtn = farBtnObj.addComponent(new Button());
+    let farClicks = 0;
+    farBtn.onClick.addListener(() => { farClicks += 1; });
+
+    const nearCanvas = root.createCanvas('NearPanel');
+    nearCanvas.getComponent(Canvas)!.renderMode = 'WorldSpace';
+    nearCanvas.getComponent(Canvas)!.worldDepthTest = true;
+    const nearBtnObj = root.create('NearBtn', nearCanvas);
+    place(nearBtnObj, 0, 0, 200, 100);
+    nearBtnObj.addComponent(new Image());
+    const nearBtn = nearBtnObj.addComponent(new Button());
+    let nearClicks = 0;
+    nearBtn.onClick.addListener(() => { nearClicks += 1; });
+
+    root.update(0);
+
+    // 1) 点在 Overlay HUD 区域，同时 3D 面板也在射线路径上 → Overlay 优先
+    hitsMap.set(farCanvas.id, { x: 50, y: 25, distance: 10 });
+    hitsMap.set(nearCanvas.id, { x: 50, y: 25, distance: 4 });
+    frame(root, input, () => input.pointerPress(50, 25, 0));
+    frame(root, input, () => input.pointerRelease(0));
+    expect(hudClicks).toBe(1);
+    expect(nearClicks).toBe(0);
+    expect(farClicks).toBe(0);
+
+    // 2) 开启深度测试：点在 Overlay 空白处，射线同时穿过远/近两个 3D 面板 → 近面板命中
+    frame(root, input, () => input.pointerPress(300, 200, 0));
+    frame(root, input, () => input.pointerRelease(0));
+    expect(hudClicks).toBe(1);
+    expect(nearClicks).toBe(1);
+    expect(farClicks).toBe(0);
+
+    // 3) 仅命中远面板
+    hitsMap.delete(nearCanvas.id);
+    frame(root, input, () => input.pointerPress(300, 200, 0));
+    frame(root, input, () => input.pointerRelease(0));
+    expect(farClicks).toBe(1);
+
+    // 4) 关闭深度测试时按 sortOrder 命中（与实际绘制顺序一致）：远面板 sortOrder 更高 → 命中远面板
+    farCanvas.getComponent(Canvas)!.worldDepthTest = false;
+    farCanvas.getComponent(Canvas)!.sortOrder = 5;
+    nearCanvas.getComponent(Canvas)!.worldDepthTest = false;
+    nearCanvas.getComponent(Canvas)!.sortOrder = 1;
+    root.update(0);
+    hitsMap.set(nearCanvas.id, { x: 50, y: 25, distance: 4 });
+    hitsMap.set(farCanvas.id, { x: 50, y: 25, distance: 10 });
+    frame(root, input, () => input.pointerPress(300, 200, 0));
+    frame(root, input, () => input.pointerRelease(0));
+    expect(farClicks).toBe(2);
+    expect(nearClicks).toBe(1);
+  });
+
+  it('鼠标不动时 3D 面板移入/移出鼠标下方，悬停状态即时刷新', () => {
+    const input = new InputState();
+    input.viewport.width = 640;
+    input.viewport.height = 360;
+    let worldHit: { x: number; y: number; distance: number } | null = null;
+    const renderer = {
+      createNode() {},
+      moveNode() {},
+      updateNode() {},
+      removeNode() {},
+      clear() {},
+      dispose() {},
+      hitTestWorldCanvas() {
+        return worldHit;
+      },
+    };
+    const root = new UGUIRoot(renderer, { input, viewport: { width: 640, height: 360 } });
+    const panel = root.createCanvas('MovingPanel');
+    panel.getComponent(Canvas)!.renderMode = 'WorldSpace';
+    const btnObj = root.create('Btn', panel);
+    place(btnObj, 0, 0, 200, 100);
+    btnObj.addComponent(new Image());
+    const btn = btnObj.addComponent(new Button());
+    root.update(0);
+
+    // 第 1 帧：鼠标移到 (300, 200)，此时 3D 面板不在鼠标下
+    frame(root, input, () => input.pointerMove(300, 200));
+    expect(btn.state).toBe('normal');
+
+    // 第 2 帧：鼠标不动，但 3D 面板移动到鼠标下方 → 立即进入 highlighted 悬停态
+    worldHit = { x: 50, y: 50, distance: 5 };
+    root.update(0.016);
+    expect(btn.state).toBe('highlighted');
+
+    // 第 3 帧：鼠标仍不动，3D 面板移走 → 立即退出悬停态恢复 normal
+    worldHit = null;
+    root.update(0.016);
+    expect(btn.state).toBe('normal');
   });
 });
 

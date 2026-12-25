@@ -30,6 +30,8 @@ export class Canvas extends UGUIComponent {
   worldPosition = { x: 0, y: 0, z: 0 };
   worldEuler = { x: 0, y: 0, z: 0 };
   worldSize = { width: 0, height: 0 };
+  /** WorldSpace：是否参与 3D 场景深度测试（true = 可被前方 3D 模型遮挡；默认 false = 穿透置顶） */
+  worldDepthTest = false;
 
   /** 该 Canvas 是否为根级（Overlay Canvas 挂在 UI 树顶层） */
   get isRootCanvas(): boolean {
@@ -49,6 +51,7 @@ export class Canvas extends UGUIComponent {
         rotation: { ...this.worldEuler },
         size: { ...this.worldSize },
       },
+      worldDepthTest: this.worldDepthTest,
     };
   }
 }

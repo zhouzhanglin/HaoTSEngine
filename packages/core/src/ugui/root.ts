@@ -166,6 +166,21 @@ export class UGUIRoot {
     return canvases;
   }
 
+  /** 当前渲染后端是否提供逐画布 WorldSpace 3D 射线命中能力 */
+  get hasWorldCanvasHitTester(): boolean {
+    return typeof this.renderer.hitTestWorldCanvas === 'function';
+  }
+
+  /** 将 UI 视口屏幕坐标投射到指定 WorldSpace 根画布 */
+  hitTestWorldCanvas(
+    canvasNodeId: number,
+    viewportX: number,
+    viewportY: number,
+    allowOutside = false,
+  ): { x: number; y: number; distance: number } | null {
+    return this.renderer.hitTestWorldCanvas?.(canvasNodeId, viewportX, viewportY, allowOutside) ?? null;
+  }
+
   /** 当前存活元素数（诊断/单测用） */
   get objectCount(): number {
     return this.objects.size;
@@ -770,7 +785,8 @@ function sameCanvas(
     a.scaleFactor !== b.scaleFactor ||
     a.sortOrder !== b.sortOrder ||
     (a.overrideSorting ?? false) !== (b.overrideSorting ?? false) ||
-    (a.planeDistance ?? 100) !== (b.planeDistance ?? 100)
+    (a.planeDistance ?? 100) !== (b.planeDistance ?? 100) ||
+    (a.worldDepthTest ?? false) !== (b.worldDepthTest ?? false)
   ) {
     return false;
   }

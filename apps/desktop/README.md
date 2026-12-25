@@ -1,5 +1,7 @@
-<!-- haots-doc-version: 22 -->
+<!-- haots-doc-version: 23 -->
 # HaoTS Studio
+
+游戏网络请求使用 `@haots/core` 的 `GameHttp`，Web、微信与原生共用错误类型、成功失败回调及自动重试。共享 `docs/ai/AI-RECIPES.md` 包含配置、取消和下载示例。
 
 桌面窗口使用 Rust / Tauri 和系统 WebView。项目服务由本地 Node 进程执行框架构建工具，安装包内置对应平台的 Node 运行时。
 
@@ -61,6 +63,14 @@ Studio 打开项目时刷新本机 `.haots/` 路径及类型配置。项目命�
 
 
 ## AI 开发资料
+
+### 3D UGUI
+
+UGUI 编辑器的 Canvas 属性支持 `Overlay`、`ScreenSpaceCamera`、`WorldSpace`。选择 `WorldSpace` 后可设置三维位置、欧拉角、世界尺寸和模型深度遮挡，保存至 `.ugui.json`。世界空间设置用于游戏运行时，编辑器的二维布局视图用于排版。
+
+新建项目和打开升级后的项目通过根 `AGENTS.md` 定位共享资料。共享 `docs/ai/AGENTS.md` 提供 3D UGUI 阅读入口，`AI-RECIPES.md` 包含配置示例与交互规则。离线资料模式会同步这些说明到项目的 `docs/haots-shared/`。
+
+原生运行器和 iOS、Android 模板需包含支持 `Raycaster.layers`、`intersectObject`、`intersectObjects` 的 HaoEngineCpp 版本。源码测试通过后还需重新编译并同步各平台成品，已导出的工程需更新库才能使用这些接口。
 
 默认使用 Studio 共享目录的 `docs/ai/` 和 `docs/haots-api/`。项目保留轻量 `AGENTS.md`、`docs/PROJECT-CONTEXT.md` 和项目自己的设计说明。通过 `.haots/framework.json` 定位共享目录。
 

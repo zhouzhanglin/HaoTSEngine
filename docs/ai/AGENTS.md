@@ -1,5 +1,9 @@
 # HaoTS 通用开发规范
 
+3D UGUI 使用根 Canvas 的 `WorldSpace` 模式。配置、屏幕 HUD 共存、射线命中及模型遮挡规则见 [开发示例](AI-RECIPES.md) 的「3D UGUI 世界空间画布」小节。原生端需要同步包含新版 Raycaster 的运行器和平台模板。
+
+HTTP 请求优先使用 `@haots/core` 的 `GameHttp`，统一错误、回调和重试规则见 [开发示例](AI-RECIPES.md) 的 HTTP 与本地文件小节。
+
 - 游戏逻辑优先使用 `@haots/core` 的公开接口。平台后端放在各平台入口。
 - 数学类型使用框架的 Vec3、Quat、Mat4。资源登记到 `assets/manifest.json`，通过 `res://` 引用。
 - UGUI 优先加载 `.ugui.json` 预制体。使用锚点适配设计分辨率，旋转围绕 pivot。

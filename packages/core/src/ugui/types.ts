@@ -129,6 +129,8 @@ export interface UGUICanvasState {
   planeDistance?: number;
   /** WorldSpace：画布的 3D 摆放 */
   world?: UGUICanvasWorldState;
+  /** WorldSpace：是否参与 3D 场景深度测试（true = 可被 3D 物体遮挡；默认 false = 始终置顶叠加） */
+  worldDepthTest?: boolean;
 }
 
 /**
@@ -287,6 +289,17 @@ export interface IUGUIRenderer {
   removeNode(id: number): void;
   /** 每帧末批量提交（Unity 端可在此合并跨语言调用） */
   flush?(): void;
+  /**
+   * WorldSpace 3D 射线命中：把 UI 视口屏幕坐标投射到指定 WorldSpace 根画布的逻辑画布坐标，
+   * 并返回相机到交点的距离（供 EventSystem 多面板按近者优先排序）。
+   * allowOutside=true 时允许返回画布矩形外的平面交点（用于 3D 面板内拖拽 Slider / ScrollRect）。
+   */
+  hitTestWorldCanvas?(
+    canvasNodeId: number,
+    viewportX: number,
+    viewportY: number,
+    allowOutside?: boolean,
+  ): { x: number; y: number; distance: number } | null;
   clear(): void;
   dispose(): void;
 }

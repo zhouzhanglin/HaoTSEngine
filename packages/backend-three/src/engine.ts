@@ -209,16 +209,10 @@ export function createThreeEngine(options: ThreeEngineOptions = {}): ThreeEngine
       height: input.viewport.height || 720,
     },
   });
-  // WorldSpace 指针命中：只有存在 WorldSpace 根画布时才走射线命中。
-  // 没有 WorldSpace 画布时必须返回 null 让输入层回落常规屏幕映射 ——
-  // 否则 Overlay / ScreenSpaceCamera 画布的指针会被丢到视口外，
-  // uGUI 按钮永远点不到（air-strike 主菜单点击失效的根因）。
-  // WorldSpace 画布存在但射线未命中面板时，显式把指针放到视口外
-  // （不误触 Overlay UI，也不作为摇杆原点）。
-  input.worldHitTest = (clientX: number, clientY: number) => {
-    if (!uguiRenderer.hasWorldSpaceCanvas) return null;
-    return uguiRenderer.hitTestWorld(clientX, clientY) ?? { x: -100000, y: -100000 };
-  };
+  // 默认把 3D 场景主相机注入 WorldSpace UGUI（用户显式调用 setUGUIWorldCamera 时可覆盖）；
+  // 2D Overlay 与多个 3D WorldSpace 面板的指针命中由 EventSystem 逐画布协调，不再劫持 input.worldHitTest。
+  uguiRenderer.setDefaultWorldCamera(() => scene.activeCamera);
+  uguiRenderer.setWorldScene(() => scene.root);
   const storage = new BrowserStorage(options.storagePrefix ?? 'haots');
 
   /**
@@ -389,8 +383,10 @@ export function createThreeEngine(options: ThreeEngineOptions = {}): ThreeEngine
       renderer.setRenderTarget(sceneTarget);
       renderer.setClearColor(scene.background, 1);
       renderer.render(scene.root, scene.activeCamera);
+      // 3D 深度测试的 WorldSpace UGUI：共享 3D 深度缓冲，可被前方 3D 模型遮挡
+      if (ugui.objectCount > 0) uguiRenderer.renderWorldDepth();
 
-      // 色调映射 → 8bit sRGB 合成缓冲（必须在 UGUI 之前，UI 不参与后处理）
+      // 色调映射 → 8bit sRGB 合成缓冲（必须在 Overlay UGUI 之前，UI 不参与后处理）
       renderer.setRenderTarget(compositeTarget);
       renderer.render(tonemapScene, blitCamera);
 

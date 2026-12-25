@@ -326,6 +326,10 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
   private readonly perspCamera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
   /** WorldSpace 模式的外部相机（游戏主相机），由 setWorldCamera 注入 */
   private worldCamera: THREE.Camera | null = null;
+  /** 未手动注入 worldCamera 时的默认 3D 相机来源（通常由引擎绑定为 () => scene.activeCamera） */
+  private defaultWorldCamera: (() => THREE.Camera | null) | null = null;
+  /** 3D 主场景根节点来源：供 worldDepthTest=true 的 WorldSpace 面板检测前方 3D 模型遮挡 */
+  private worldScene: (() => THREE.Object3D | null) | null = null;
   private readonly records = new Map<number, NodeRecord>();
   private readonly textures = new Map<string, Promise<THREE.Texture>>();
   private readonly resolvedAtlasTextures = new Map<string, THREE.Texture>();
@@ -449,9 +453,23 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     });
   }
 
-  /** WorldSpace 模式渲染用的相机（游戏主相机）；未注入时回落 Overlay 正交相机 */
+  /** WorldSpace 模式渲染用的相机（游戏主相机）；未注入时回落 defaultWorldCamera 或正交相机 */
   setWorldCamera(camera: THREE.Camera | null): void {
     this.worldCamera = camera;
+  }
+
+  /** 引擎层绑定默认 3D 主相机提供者：用户未手动调用 setWorldCamera 时自动生效 */
+  setDefaultWorldCamera(getter: (() => THREE.Camera | null) | null): void {
+    this.defaultWorldCamera = getter;
+  }
+
+  /** 引擎层绑定 3D 场景根：worldDepthTest=true 时用于射线检测前方不透明模型遮挡 */
+  setWorldScene(getter: (() => THREE.Object3D | null) | null): void {
+    this.worldScene = getter;
+  }
+
+  private resolveWorldCamera(): THREE.Camera | null {
+    return this.worldCamera ?? this.defaultWorldCamera?.() ?? null;
   }
 
   private screenScale(): number {
@@ -1054,8 +1072,7 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     return this.textAtlasPages[0] ?? null;
   }
 
-  /** Overlay pass：主场景渲染后调用（不清颜色，只清深度） */
-  render(): void {
+  private prepareRender(): void {
     // 本帧所有 rect/scale 变化统一在这里落成对象树位置（一帧一次，而不是逐节点）
     if (this.hierarchyDirty) this.updateHierarchy();
     if (this.worldClipDirty) {
@@ -1088,6 +1105,105 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     }
     // 图集内容本帧有变才上传（一帧内多次绘制合并成一次纹理上传）
     for (const page of this.textAtlasPages) page.commit();
+  }
+
+  private static isWorldDepthPass(root: NodeRecord | null): boolean {
+    return root?.canvasState?.renderMode === 'WorldSpace' && root.canvasState.worldDepthTest === true;
+  }
+
+  private setPassDepthTest(
+    rootId: number,
+    subtree: NodeRecord[],
+    enabled: boolean,
+  ): Array<{ mat: THREE.Material; prev: boolean }> {
+    const saved: Array<{ mat: THREE.Material; prev: boolean }> = [];
+    const seen = new Set<THREE.Material>();
+    const applyMat = (mat: THREE.Material | THREE.Material[] | null | undefined): void => {
+      if (!mat) return;
+      if (Array.isArray(mat)) {
+        for (const m of mat) applyMat(m);
+        return;
+      }
+      if (seen.has(mat)) return;
+      seen.add(mat);
+      if (mat.depthTest !== enabled) {
+        saved.push({ mat, prev: mat.depthTest });
+        mat.depthTest = enabled;
+      }
+    };
+    for (const record of subtree) {
+      record.object.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh) applyMat(mesh.material);
+      });
+    }
+    for (const batch of this.batches.values()) {
+      if (batch.canvasRootId === rootId && batch.mesh.visible) applyMat(batch.mesh.material);
+    }
+    return saved;
+  }
+
+  /**
+   * 3D 深度遮挡 WorldSpace 画布渲染 pass：
+   * 在 3D 主场景渲染完毕、sceneTarget 仍绑定且深度缓冲有效时调用（不清深度），
+   * 使 `worldDepthTest = true` 的 3D 面板可以被前方 3D 模型正确遮挡。
+   */
+  renderWorldDepth(): void {
+    const allPasses = this.rootCanvasPasses();
+    let depthPasses = allPasses.filter((p) => ThreeUGUIRenderer.isWorldDepthPass(p.root));
+    if (depthPasses.length === 0) return;
+
+    this.prepareRender();
+
+    const activeCam = this.resolveWorldCamera();
+    if (activeCam && depthPasses.length > 1) {
+      activeCam.updateMatrixWorld();
+      const camPos = activeCam.getWorldPosition(new THREE.Vector3());
+      const tmpPos = new THREE.Vector3();
+      const distOf = (r: NodeRecord | null): number => {
+        if (!r) return 0;
+        r.object.updateWorldMatrix(true, false);
+        return r.object.getWorldPosition(tmpPos).distanceToSquared(camPos);
+      };
+      // 透明 UI 材质不写深度（depthWrite=false），多块 3D 深度面板按距离由远到近绘制，保证近面板盖在远面板上方
+      depthPasses = [...depthPasses].sort((a, b) => {
+        const diff = distOf(b.root) - distOf(a.root);
+        if (Math.abs(diff) > 1e-6) return diff;
+        const sa = a.root?.canvasState?.sortOrder ?? 0;
+        const sb = b.root?.canvasState?.sortOrder ?? 0;
+        return sa - sb || (a.root?.id ?? 0) - (b.root?.id ?? 0);
+      });
+    }
+
+    const previousAutoClear = this.renderer.autoClear;
+    const previousClipping = this.renderer.localClippingEnabled;
+    this.renderer.autoClear = false;
+    this.renderer.localClippingEnabled = true;
+
+    for (const pass of depthPasses) {
+      const passSet = new Set(pass.subtree);
+      for (const record of this.records.values()) {
+        record.object.visible = record.active && passSet.has(record);
+      }
+      const saved = this.setPassDepthTest(pass.root?.id ?? -1, pass.subtree, true);
+      this.renderPass(pass.root);
+      for (const item of saved) item.mat.depthTest = item.prev;
+    }
+
+    for (const record of this.records.values()) {
+      record.object.visible = record.active;
+    }
+    this.renderer.localClippingEnabled = previousClipping;
+    this.renderer.autoClear = previousAutoClear;
+  }
+
+  /** Overlay pass：主场景渲染后调用（不清颜色，只清深度） */
+  render(): void {
+    const allPasses = this.rootCanvasPasses();
+    const passes = allPasses.filter((p) => !ThreeUGUIRenderer.isWorldDepthPass(p.root));
+    if (passes.length === 0) return;
+
+    this.prepareRender();
 
     const previousAutoClear = this.renderer.autoClear;
     const previousClipping = this.renderer.localClippingEnabled;
@@ -1095,20 +1211,18 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     // RectMask2D 走材质的 clippingPlanes，需要开启局部裁剪
     this.renderer.localClippingEnabled = true;
 
-    // 单画布：单 pass（原行为）。多画布：按 sortOrder 每 Canvas 一个 pass，
+    // 单画布且无 3D 深度画布：单 pass（原行为）。多画布：按 sortOrder 每 Canvas 一个 pass，
     // 各用自己的模式相机（Overlay 正交 / ScreenSpaceCamera 透视 / WorldSpace 外部相机），
     // 画布间 clearDepth 保证叠放只由 sortOrder 决定。
-    const passes = this.rootCanvasPasses();
-    if (passes.length <= 1) {
+    if (passes.length === 1 && allPasses.length === 1) {
       this.renderer.clearDepth();
       this.renderPass(passes[0]?.root ?? null);
     } else {
-      const rendered = new Set<NodeRecord>();
-      for (const pass of passes) for (const record of pass.subtree) rendered.add(record);
-      for (const record of this.records.values()) {
-        record.object.visible = record.active && rendered.has(record);
-      }
       for (const pass of passes) {
+        const passSet = new Set(pass.subtree);
+        for (const record of this.records.values()) {
+          record.object.visible = record.active && passSet.has(record);
+        }
         this.renderer.clearDepth();
         this.renderPass(pass.root);
       }
@@ -1130,12 +1244,13 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
    */
   private renderPass(root: NodeRecord | null): void {
     const camera = this.syncCamera(root);
+    const activeWorldCam = this.resolveWorldCamera();
     const isWorldSpace = root?.canvasState?.renderMode === 'WorldSpace';
-    if (isWorldSpace && camera === this.worldCamera && this.worldCamera) {
-      const savedMask = this.worldCamera.layers.mask;
-      this.worldCamera.layers.enableAll();
-      this.renderer.render(this.scene, this.worldCamera);
-      this.worldCamera.layers.mask = savedMask;
+    if (isWorldSpace && camera === activeWorldCam && activeWorldCam) {
+      const savedMask = activeWorldCam.layers.mask;
+      activeWorldCam.layers.enableAll();
+      this.renderer.render(this.scene, activeWorldCam);
+      activeWorldCam.layers.mask = savedMask;
     } else {
       this.renderer.render(this.scene, camera);
     }
@@ -2344,66 +2459,189 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
     return record.rect;
   }
 
-  /**
-   * WorldSpace 指针命中：屏幕坐标（clientX/Y）→ 画布 UI 视口坐标。
-   *
-   * 从 worldCamera 发射射线与画布平面（对象 z 轴）求交，交点经画布对象的
-   * 逆世界矩阵变回画布局部坐标（子节点排布单位 = UI px × scaleFactor × screenScale），
-   * 再除回该单位得到 EventSystem 使用的视口坐标；超出画布矩形视为未命中。
-   * 根 Canvas 不是 WorldSpace、未注入 worldCamera 或射线平行/未命中时返回 null
-   * （调用方应把指针放到视口外，保证不误触 UI）。
-   */
-  hitTestWorld(clientX: number, clientY: number): { x: number; y: number } | null {
-    const root = this.worldSpaceRootCanvas();
-    if (!root || !this.worldCamera) return null;
-    // 命中用的是对象树位置：本帧 rect 变化可能还没落到对象上（延迟到 render）
-    if (this.hierarchyDirty) this.updateHierarchy();
-
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    hitNdc.set(
-      ((clientX - rect.left) / rect.width) * 2 - 1,
-      -((clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    // 应用侧相机可能尚未参与渲染（matrixWorld 未算），射线前显式刷新
-    this.worldCamera.updateMatrixWorld();
-    hitRaycaster.setFromCamera(hitNdc, this.worldCamera);
+  private intersectWorldCanvasNdc(
+    root: NodeRecord,
+    camera: THREE.Camera,
+    ndcX: number,
+    ndcY: number,
+    allowOutside = false,
+  ): { x: number; y: number; distance: number } | null {
+    if (!root.active) return null;
+    hitNdc.set(ndcX, ndcY);
+    camera.updateMatrixWorld();
+    hitRaycaster.setFromCamera(hitNdc, camera);
 
     root.object.updateWorldMatrix(true, false);
     hitNormal.set(0, 0, 1).applyQuaternion(root.object.getWorldQuaternion(hitQuaternion));
     hitPlane.setFromNormalAndCoplanarPoint(hitNormal, root.object.getWorldPosition(hitPosition));
     if (!hitRaycaster.ray.intersectPlane(hitPlane, hitPoint)) return null;
 
+    // 检查交点是否落在相机近/远裁剪面 [near, far] 范围内（视图空间沿相机前方 -Z 的深度；
+    // 用 getWorldPosition/getWorldQuaternion 计算，兼容不暴露 matrixWorldInverse 的 Native 相机包装）
+    camera.getWorldPosition(hitPosition);
+    hitNormal.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(hitQuaternion));
+    const viewZ =
+      (hitPoint.x - hitPosition.x) * hitNormal.x +
+      (hitPoint.y - hitPosition.y) * hitNormal.y +
+      (hitPoint.z - hitPosition.z) * hitNormal.z;
+    const camWithPlanes = camera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
+    if (typeof camWithPlanes.near === 'number' && viewZ < camWithPlanes.near) return null;
+    if (typeof camWithPlanes.far === 'number' && viewZ > camWithPlanes.far) return null;
+
+    const distance = hitPoint.distanceTo(hitRaycaster.ray.origin);
     const local = root.object.worldToLocal(hitPoint.clone());
     // 画布根对象在画布中心（applyRect 以中心摆放），local 是中心相对坐标
     const unit = root.canvasScale * this.screenScale();
     const x = local.x / unit + root.rect.width / 2;
     const y = root.rect.height / 2 - local.y / unit;
-    if (x < 0 || y < 0 || x > root.rect.width || y > root.rect.height) return null;
-    // 命中点已在画布自身空间，把根变换重新应用到逻辑 Canvas 坐标，
-    // 供 core 与其他节点使用相同的逆变换。
+    if (!allowOutside && (x < 0 || y < 0 || x > root.rect.width || y > root.rect.height)) return null;
+
+    // worldDepthTest=true 时检查前方是否有写入深度的 3D 模型挡住该交点
+    if (!allowOutside && root.canvasState?.worldDepthTest === true) {
+      const sceneRoot = this.worldScene?.() ?? null;
+      if (sceneRoot && distance > 1e-4) {
+        const prevNear = hitRaycaster.near;
+        const prevFar = hitRaycaster.far;
+        const prevMask = hitRaycaster.layers.mask;
+        hitRaycaster.near = typeof camWithPlanes.near === 'number' && camWithPlanes.near > 0 ? camWithPlanes.near : 0;
+        hitRaycaster.far = Math.max(hitRaycaster.near, distance - 1e-4);
+        hitRaycaster.layers.mask = camera.layers.mask;
+        let occluded = false;
+        try {
+          sceneRoot.updateMatrixWorld();
+          const hits = hitRaycaster.intersectObject(sceneRoot, true);
+          occluded = hits.some((h) => {
+            const mesh = h.object as THREE.Mesh;
+            if (!mesh.isMesh) return false;
+            for (let object: THREE.Object3D | null = mesh; object; object = object.parent) {
+              if (!object.visible) return false;
+            }
+            const mat = Array.isArray(mesh.material)
+              ? mesh.material[h.face?.materialIndex ?? 0] : mesh.material;
+            if (!mat || mat.visible === false || mat.depthWrite === false) return false;
+            return h.distance < distance - 1e-4;
+          });
+        } finally {
+          hitRaycaster.near = prevNear;
+          hitRaycaster.far = prevFar;
+          hitRaycaster.layers.mask = prevMask;
+        }
+        if (occluded) return null;
+      }
+    }
+
+    // 命中点已在画布自身逻辑空间，先把根变换重新应用到逻辑 Canvas 坐标，
+    // 再乘以 canvasScale 还原为 EventSystem / GraphicRaycaster 期望的 UI 视口坐标
+    // （GraphicRaycaster.raycast 内部会再除以 canvas.scaleFactor）。
     const px = root.rect.x + root.pivot.x * root.rect.width;
     const py = root.rect.y + root.pivot.y * root.rect.height;
     const dx = (x + root.rect.x - px) * root.localScale.x;
     const dy = (y + root.rect.y - py) * root.localScale.y;
     const angle = root.localRotation * Math.PI / 180;
-    return { x: px + Math.cos(angle) * dx - Math.sin(angle) * dy,
-      y: py + Math.sin(angle) * dx + Math.cos(angle) * dy };
+    const logicalX = px + Math.cos(angle) * dx - Math.sin(angle) * dy;
+    const logicalY = py + Math.sin(angle) * dx + Math.cos(angle) * dy;
+    return {
+      x: logicalX * root.canvasScale,
+      y: logicalY * root.canvasScale,
+      distance,
+    };
   }
 
-  /** 第一个 WorldSpace 根画布（射线命中用；多画布时可能有非 WorldSpace 画布在前） */
-  private worldSpaceRootCanvas(): NodeRecord | null {
-    for (const record of this.records.values()) {
-      if (record.type === 'canvas' && record.parentId < 0 && record.canvasState?.renderMode === 'WorldSpace') {
-        return record;
+  /**
+   * 逐画布 WorldSpace 3D 射线命中（供 EventSystem 调用，支持多 3D 面板与 2D Overlay 共存）。
+   */
+  hitTestWorldCanvas(
+    canvasNodeId: number,
+    viewportX: number,
+    viewportY: number,
+    allowOutside = false,
+  ): { x: number; y: number; distance: number } | null {
+    const camera = this.resolveWorldCamera();
+    const root = this.records.get(canvasNodeId);
+    if (!camera || !root || root.type !== 'canvas' || root.parentId >= 0 || root.canvasState?.renderMode !== 'WorldSpace') {
+      return null;
+    }
+    if (this.hierarchyDirty) this.updateHierarchy();
+
+    const size = new THREE.Vector2();
+    let logicalW = 0;
+    let logicalH = 0;
+    if (typeof this.renderer.getSize === 'function') {
+      this.renderer.getSize(size);
+      logicalW = size.x;
+      logicalH = size.y;
+    } else if (typeof this.renderer.getDrawingBufferSize === 'function') {
+      this.renderer.getDrawingBufferSize(size);
+      const pr = Math.max(this.renderer.getPixelRatio?.() ?? 1, 1);
+      logicalW = size.x / pr;
+      logicalH = size.y / pr;
+    }
+    const scale = this.screenScale();
+    const vpW = (logicalW || this.renderer.domElement.clientWidth || this.renderer.domElement.width || 1) / scale;
+    const vpH = (logicalH || this.renderer.domElement.clientHeight || this.renderer.domElement.height || 1) / scale;
+    if (vpW <= 0 || vpH <= 0) return null;
+
+    const ndcX = (viewportX / vpW) * 2 - 1;
+    const ndcY = 1 - (viewportY / vpH) * 2;
+    return this.intersectWorldCanvasNdc(root, camera, ndcX, ndcY, allowOutside);
+  }
+
+  /**
+   * WorldSpace 指针命中：屏幕坐标（clientX/Y）→ 画布 UI 视口坐标。
+   * 支持多个 WorldSpace 根画布，按相机到交点的距离取最近命中。
+   */
+  hitTestWorld(clientX: number, clientY: number): { x: number; y: number } | null {
+    const camera = this.resolveWorldCamera();
+    const roots = this.worldSpaceRootCanvases();
+    if (roots.length === 0 || !camera) return null;
+    // 命中用的是对象树位置：本帧 rect 变化可能还没落到对象上（延迟到 render）
+    if (this.hierarchyDirty) this.updateHierarchy();
+
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+    let bestOverlayWorld: { x: number; y: number; sortOrder: number; id: number } | null = null;
+    let bestDepthWorld: { x: number; y: number; distance: number; sortOrder: number; id: number } | null = null;
+    for (const root of roots) {
+      const hit = this.intersectWorldCanvasNdc(root, camera, ndcX, ndcY, false);
+      if (!hit) continue;
+      const sortOrder = root.canvasState?.sortOrder ?? 0;
+      if (root.canvasState?.worldDepthTest === true) {
+        const win =
+          !bestDepthWorld ||
+          hit.distance < bestDepthWorld.distance - 1e-4 ||
+          (Math.abs(hit.distance - bestDepthWorld.distance) <= 1e-4 &&
+            (sortOrder > bestDepthWorld.sortOrder ||
+              (sortOrder === bestDepthWorld.sortOrder && root.id > bestDepthWorld.id)));
+        if (win) bestDepthWorld = { x: hit.x, y: hit.y, distance: hit.distance, sortOrder, id: root.id };
+      } else {
+        const win =
+          !bestOverlayWorld ||
+          sortOrder > bestOverlayWorld.sortOrder ||
+          (sortOrder === bestOverlayWorld.sortOrder && root.id > bestOverlayWorld.id);
+        if (win) bestOverlayWorld = { x: hit.x, y: hit.y, sortOrder, id: root.id };
       }
     }
-    return null;
+    const chosen = bestOverlayWorld ?? bestDepthWorld;
+    return chosen ? { x: chosen.x, y: chosen.y } : null;
   }
 
-  /** 是否存在 WorldSpace 根画布（输入层据此决定走射线命中还是常规屏幕映射） */
+  /** 所有 WorldSpace 根画布 */
+  private worldSpaceRootCanvases(): NodeRecord[] {
+    const roots: NodeRecord[] = [];
+    for (const record of this.records.values()) {
+      if (record.type === 'canvas' && record.parentId < 0 && record.canvasState?.renderMode === 'WorldSpace') {
+        roots.push(record);
+      }
+    }
+    return roots;
+  }
+
+  /** 是否存在 WorldSpace 根画布（保留用于兼容外部查询） */
   get hasWorldSpaceCanvas(): boolean {
-    return this.worldSpaceRootCanvas() !== null;
+    return this.worldSpaceRootCanvases().length > 0;
   }
 
   /** 渲染 pass 列表：无画布的散根对象排最前，其后按 sortOrder 排根画布 */
@@ -2425,8 +2663,17 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
       if (siblings) siblings.push(record);
       else childrenOf.set(record.parentId, [record]);
     }
+    const modeTier = (r: NodeRecord): number => {
+      const mode = r.canvasState?.renderMode ?? 'Overlay';
+      if (mode === 'WorldSpace') return r.canvasState?.worldDepthTest ? 0 : 1;
+      if (mode === 'ScreenSpaceCamera') return 2;
+      return 3;
+    };
     canvasRoots.sort(
-      (a, b) => (a.canvasState?.sortOrder ?? 0) - (b.canvasState?.sortOrder ?? 0) || a.id - b.id,
+      (a, b) =>
+        modeTier(a) - modeTier(b) ||
+        (a.canvasState?.sortOrder ?? 0) - (b.canvasState?.sortOrder ?? 0) ||
+        a.id - b.id,
     );
 
     const collect = (record: NodeRecord, out: NodeRecord[]): void => {
@@ -2485,8 +2732,9 @@ export class ThreeUGUIRenderer implements IUGUIRenderer {
       return this.perspCamera;
     }
 
-    if (mode === 'WorldSpace' && this.worldCamera) {
-      return this.worldCamera;
+    const activeWorldCam = this.resolveWorldCamera();
+    if (mode === 'WorldSpace' && activeWorldCam) {
+      return activeWorldCam;
     }
 
     this.camera.left = 0;

@@ -1,4 +1,4 @@
-<!-- haots-doc-version: 22 -->
+<!-- haots-doc-version: 23 -->
 # HaoTSGame
 
 跨平台 TypeScript 游戏框架。游戏逻辑依赖 `@haots/core`，通过平台入口创建引擎。支持 Web（Three.js）、微信小游戏和 HaoEngineCpp 原生端。HaoTS Studio 提供项目管理、资源编辑、预览与导出。
@@ -36,6 +36,8 @@ npm run build:native -- air-strike
 使用 `res://` 引用资源，在 `assets/manifest.json` 登记。游戏逻辑通过 `IEngine` 使用输入、音频、存储和物理接口。平台实现放在各后端和游戏入口中。
 
 ## UI
+
+3D UGUI 使用根 Canvas 的 `WorldSpace` 模式，配置 `worldPosition`、`worldEuler`（度）、`worldSize` 和 `worldDepthTest`。平台引擎默认使用场景主相机，可与屏幕空间 HUD 共存。完整预制体配置、点击与遮挡规则见共享 `docs/ai/AI-RECIPES.md` 的「3D UGUI 世界空间画布」小节。原生端需要包含新版 Raycaster 的运行器和模板库。
 
 UGUI 支持 Canvas、RectTransform、Image、Text、Button、布局组件和自定义 MeshGraphic。界面可通过 `.ugui.json` 配置加载。全屏网格使用节点的 `transform.rect` 尺寸，默认坐标空间为 `pixel`。弹窗缩放应作用于包含内容的父节点。
 

@@ -97,10 +97,8 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
     viewport: { width: input.viewport.width || 1080, height: input.viewport.height || 1920 },
   });
 
-  input.worldHitTest = (clientX: number, clientY: number) => {
-    if (!uguiRenderer.hasWorldSpaceCanvas) return null;
-    return uguiRenderer.hitTestWorld(clientX, clientY) ?? { x: -100000, y: -100000 };
-  };
+  uguiRenderer.setDefaultWorldCamera(() => scene.activeCamera);
+  uguiRenderer.setWorldScene(() => scene.root);
 
   // Three-stage linear HDR -> NeutralToneMapping -> sRGB composite -> UGUI -> present (matches backend-three)
   const sceneTarget = new THREE.WebGLRenderTarget(1, 1, {
@@ -224,6 +222,7 @@ export function createNativeEngine(options: NativeEngineOptions = {}): NativeEng
       renderer.setRenderTarget(sceneTarget);
       renderer.setClearColor(scene.background, 1);
       renderer.render(scene.root, scene.activeCamera);
+      if (ugui.objectCount > 0) uguiRenderer.renderWorldDepth();
 
       renderer.setRenderTarget(compositeTarget);
       renderer.render(tonemapScene, blitCamera);

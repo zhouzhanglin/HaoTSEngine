@@ -2927,6 +2927,32 @@
                 </select>
               </label>
             </div>
+            ${comp.renderMode === 'WorldSpace' ? `
+              <div class="rt-row" style="margin-top:6px">
+                <span class="rt-row-lbl">位置</span>
+                <div class="rt-xy" style="grid-template-columns:repeat(3,1fr)">
+                  <div class="rt-axis"><span>X</span><input type="number" step="0.1" id="${p}-wpx" value="${comp.worldPosition?.x ?? 0}" /></div>
+                  <div class="rt-axis"><span>Y</span><input type="number" step="0.1" id="${p}-wpy" value="${comp.worldPosition?.y ?? 0}" /></div>
+                  <div class="rt-axis"><span>Z</span><input type="number" step="0.1" id="${p}-wpz" value="${comp.worldPosition?.z ?? 0}" /></div>
+                </div>
+              </div>
+              <div class="rt-row">
+                <span class="rt-row-lbl">旋转°</span>
+                <div class="rt-xy" style="grid-template-columns:repeat(3,1fr)">
+                  <div class="rt-axis"><span>X</span><input type="number" step="1" id="${p}-wex" value="${comp.worldEuler?.x ?? 0}" /></div>
+                  <div class="rt-axis"><span>Y</span><input type="number" step="1" id="${p}-wey" value="${comp.worldEuler?.y ?? 0}" /></div>
+                  <div class="rt-axis"><span>Z</span><input type="number" step="1" id="${p}-wez" value="${comp.worldEuler?.z ?? 0}" /></div>
+                </div>
+              </div>
+              <div class="rt-row">
+                <span class="rt-row-lbl">3D 尺寸</span>
+                <div class="rt-xy">
+                  <div class="rt-axis"><span>W</span><input type="number" step="0.1" min="0" id="${p}-wsw" value="${comp.worldSize?.width ?? 0}" /></div>
+                  <div class="rt-axis"><span>H</span><input type="number" step="0.1" min="0" id="${p}-wsh" value="${comp.worldSize?.height ?? 0}" /></div>
+                </div>
+              </div>
+              <label class="ugui-check" style="margin-top:6px"><input type="checkbox" id="${p}-worldDepthTest" ${comp.worldDepthTest ? 'checked' : ''} /> 参与 3D 深度遮挡（可被模型挡住）</label>
+            ` : ''}
           `;
           break;
         default:
@@ -3257,7 +3283,25 @@
           }
         } else if (comp.type === 'Canvas') {
           bindCNum('sortOrder', 'sortOrder');
-          bindStr('renderMode', 'renderMode');
+          body.querySelector(`#${p}-renderMode`)?.addEventListener('change', (e) => {
+            comp.renderMode = e.target.value;
+            notify(false);
+            renderInspector();
+          });
+          for (const [id, obj, k] of [
+            ['wpx', 'worldPosition', 'x'], ['wpy', 'worldPosition', 'y'], ['wpz', 'worldPosition', 'z'],
+            ['wex', 'worldEuler', 'x'], ['wey', 'worldEuler', 'y'], ['wez', 'worldEuler', 'z'],
+            ['wsw', 'worldSize', 'width'], ['wsh', 'worldSize', 'height'],
+          ]) {
+            body.querySelector(`#${p}-${id}`)?.addEventListener('input', (e) => {
+              const n = Number(e.target.value);
+              if (!Number.isFinite(n)) return;
+              if (!comp[obj]) comp[obj] = obj === 'worldSize' ? { width: 0, height: 0 } : { x: 0, y: 0, z: 0 };
+              comp[obj][k] = n;
+              notify(false);
+            });
+          }
+          bindChk('worldDepthTest', 'worldDepthTest');
         }
       });
 

@@ -312,6 +312,8 @@ export function createWeixinEngine(options: WeixinEngineOptions = {}): WeixinEng
     textMeasurer: new CanvasTextMeasurer(),
     viewport: { width: input.viewport.width || 1280, height: input.viewport.height || 720 },
   };
+  uguiRenderer.setDefaultWorldCamera(() => scene.activeCamera);
+  uguiRenderer.setWorldScene(() => scene.root);
   const ugui = new UGUIRoot(uguiRenderer, uguiOptions);
 
   // 声明式 UI 在微信端没有 DOM：空渲染器 + 一次性提示（不抛错，不影响游戏逻辑）
@@ -411,7 +413,10 @@ export function createWeixinEngine(options: WeixinEngineOptions = {}): WeixinEng
 
       renderer.setClearColor(scene.background, 1);
       renderer.render(scene.root, scene.activeCamera);
-      if (ugui.objectCount > 0) uguiRenderer.render();
+      if (ugui.objectCount > 0) {
+        uguiRenderer.renderWorldDepth();
+        uguiRenderer.render();
+      }
 
       // loading 是「盖在游戏之上」的叠加层：先渲游戏，再叠 loading（淡出期间也压在最上面）
       if (loading?.active) loading.renderOverlay();

@@ -1,21 +1,38 @@
 import { KeyCode, type IInput, type IPointerState } from '../input';
+import { Canvas } from './canvas';
 import type { UGUIObject } from './object';
 import type { UGUIRoot } from './root';
 import { hasPointerHandler, type UGUIPointerEventName } from './component';
 import { Selectable, type MoveDirection } from './selectable';
-import type { UGUIPointerEventData, UGUIVector2 } from './types';
+import { UGUIRenderMode, type UGUIPointerEventData, type UGUIVector2 } from './types';
 import { GraphicRaycaster, type UGUIRaycastResult } from './raycaster';
 
 interface PointerTrack {
   position: UGUIVector2;
   pressPosition: UGUIVector2;
+  /** 最近一次原始屏幕视口坐标（用于区分鼠标是否真实移动） */
+  lastScreen: UGUIVector2;
+  /** 该指针是否已有真实移动/按下（避免鼠标从未动过时默认 (0,0) 在首帧误悬停左上角按钮） */
+  activated: boolean;
   /** 本帧位置增量 */
   delta: UGUIVector2;
   hover: UGUIObject | null;
   press: UGUIObject | null;
+  /** 按下时命中的 WorldSpace 根画布 id（null = 2D Overlay / ScreenSpaceCamera） */
+  worldCanvasId: number | null;
+  /** 按下时命中画布的 scaleFactor（用于把视口坐标换算为画布逻辑坐标） */
+  canvasScale: number;
   /** 按下时向上找到的拖拽接收者（IDragHandler），null = 本次按下不可拖 */
   dragTarget: UGUIObject | null;
   dragging: boolean;
+}
+
+interface RaycastMatch {
+  hit: UGUIRaycastResult;
+  worldCanvasId: number | null;
+  canvasScale: number;
+  /** 逻辑画布坐标（与 Button / Slider / Scrollbar / ScrollRect 的 worldRect 口径一致） */
+  eventPoint: UGUIVector2;
 }
 
 /**
@@ -60,7 +77,8 @@ export class EventSystem {
         this.handlePress(pointerId, state);
       } else if (state.down) {
         this.handleDragMove(pointerId, state);
-      } else if (!state.released) {
+      } else if (!state.released && pointerId < 0) {
+        // 仅鼠标指针（pointerId < 0）在未按下时参与悬停；触摸抬起后不悬停
         this.handleHoverMove(pointerId, state);
       }
       // 原生事件队列可能在同一帧收到按下和抬起。
@@ -94,14 +112,20 @@ export class EventSystem {
 
   private handlePress(pointerId: number, state: IPointerState): void {
     const track = this.track(pointerId);
-    track.position = { x: state.downX, y: state.downY };
-    track.pressPosition = { x: state.downX, y: state.downY };
+    const screenPt = { x: state.downX, y: state.downY };
+    track.lastScreen = screenPt;
+    track.activated = true;
+    const match = this.raycast(screenPt);
+    const pt = match?.eventPoint ?? screenPt;
+    track.position = pt;
+    track.pressPosition = pt;
     track.delta = { x: 0, y: 0 };
+    track.worldCanvasId = match?.worldCanvasId ?? null;
+    track.canvasScale = match?.canvasScale ?? 1;
 
-    const hit = this.raycast(track.position);
     const data = this.eventData(pointerId, track, state);
-    this.updateHover(track, hit?.element ?? null, data);
-    track.press = hit?.element ?? null;
+    this.updateHover(track, match?.hit.element ?? null, data);
+    track.press = match?.hit.element ?? null;
     // 拖拽链只有左键与触摸参与（Unity 的 ScrollRect/Slider 在组件层
     // 检查 eventData.button，这里统一在派发层拦截）
     track.dragTarget = pointerId >= -1 ? this.findHandler(track.press, 'onBeginDrag') : null;
@@ -126,10 +150,22 @@ export class EventSystem {
     }
   }
 
+  private resolveTrackedPoint(track: PointerTrack, screenX: number, screenY: number): UGUIVector2 {
+    const scale = track.canvasScale > 0 ? track.canvasScale : 1;
+    if (track.worldCanvasId !== null && this.root.hasWorldCanvasHitTester) {
+      const projected = this.root.hitTestWorldCanvas(track.worldCanvasId, screenX, screenY, true);
+      if (projected) return { x: projected.x / scale, y: projected.y / scale };
+      return { ...track.position };
+    }
+    return { x: screenX / scale, y: screenY / scale };
+  }
+
   private handleDragMove(pointerId: number, state: IPointerState): void {
     const track = this.track(pointerId);
-    track.delta = { x: state.x - track.position.x, y: state.y - track.position.y };
-    track.position = { x: state.x, y: state.y };
+    track.lastScreen = { x: state.x, y: state.y };
+    const nextPt = this.resolveTrackedPoint(track, state.x, state.y);
+    track.delta = { x: nextPt.x - track.position.x, y: nextPt.y - track.position.y };
+    track.position = nextPt;
     const data = this.eventData(pointerId, track, state);
 
     if (track.dragTarget && !track.dragging) {
@@ -147,17 +183,20 @@ export class EventSystem {
       return;
     }
 
-    const hit = this.raycast(track.position);
-    this.updateHover(track, hit?.element ?? null, data);
+    const match = this.raycast({ x: state.x, y: state.y });
+    this.updateHover(track, match?.hit.element ?? null, data);
     if (track.hover) this.dispatch(track.hover, 'onPointerMove', data);
   }
 
   private handleRelease(pointerId: number, state: IPointerState): void {
     const track = this.track(pointerId);
-    track.delta = { x: state.x - track.position.x, y: state.y - track.position.y };
-    track.position = { x: state.x, y: state.y };
+    track.lastScreen = { x: state.x, y: state.y };
+    const nextPt = this.resolveTrackedPoint(track, state.x, state.y);
+    track.delta = { x: nextPt.x - track.position.x, y: nextPt.y - track.position.y };
+    track.position = nextPt;
 
-    const hit = this.raycast(track.position);
+    const match = this.raycast({ x: state.x, y: state.y });
+    const hit = match?.hit ?? null;
     const data = this.eventData(pointerId, track, state);
 
     if (track.dragging && track.dragTarget) {
@@ -181,20 +220,33 @@ export class EventSystem {
       track.hover = null;
     }
     track.press = null;
+    track.worldCanvasId = null;
+    track.canvasScale = 1;
     track.dragTarget = null;
     track.dragging = false;
   }
 
   private handleHoverMove(pointerId: number, state: IPointerState): void {
     const track = this.track(pointerId);
-    if (track.position.x === state.x && track.position.y === state.y) return;
+    const screenChanged = track.lastScreen.x !== state.x || track.lastScreen.y !== state.y;
+    if (screenChanged) track.activated = true;
+    if (!track.activated) return;
 
-    track.delta = { x: state.x - track.position.x, y: state.y - track.position.y };
-    track.position = { x: state.x, y: state.y };
+    const match = this.raycast({ x: state.x, y: state.y });
+    const nextHover = match?.hit.element ?? null;
+    const nextPt = match?.eventPoint ?? { x: state.x, y: state.y };
+    const posChanged =
+      Math.abs(nextPt.x - track.position.x) > 1e-5 || Math.abs(nextPt.y - track.position.y) > 1e-5;
+    const hoverChanged = track.hover !== nextHover;
+
+    if (!screenChanged && !posChanged && !hoverChanged) return;
+
+    track.lastScreen = { x: state.x, y: state.y };
+    track.delta = { x: nextPt.x - track.position.x, y: nextPt.y - track.position.y };
+    track.position = nextPt;
     const data = this.eventData(pointerId, track, state);
-    const hit = this.raycast(track.position);
-    this.updateHover(track, hit?.element ?? null, data);
-    if (track.hover) {
+    this.updateHover(track, nextHover, data);
+    if (track.hover && (screenChanged || posChanged)) {
       this.dispatch(track.hover, 'onPointerMove', data);
     }
   }
@@ -219,9 +271,13 @@ export class EventSystem {
       track = {
         position: { x: 0, y: 0 },
         pressPosition: { x: 0, y: 0 },
+        lastScreen: { x: 0, y: 0 },
+        activated: false,
         delta: { x: 0, y: 0 },
         hover: null,
         press: null,
+        worldCanvasId: null,
+        canvasScale: 1,
         dragTarget: null,
         dragging: false,
       };
@@ -368,17 +424,84 @@ export class EventSystem {
     return null;
   }
 
-  private raycast(point: UGUIVector2): UGUIRaycastResult | null {
-    let best: UGUIRaycastResult | null = null;
+  private raycast(screenPoint: UGUIVector2): RaycastMatch | null {
+    const useWorldTester = this.root.hasWorldCanvasHitTester;
+    let bestOverlay: { match: RaycastMatch; tier: number; sortOrder: number; renderOrder: number } | null = null;
+    let bestWorldOverlay: { match: RaycastMatch; sortOrder: number; renderOrder: number } | null = null;
+    let bestWorldDepth: { match: RaycastMatch; distance: number; sortOrder: number; renderOrder: number } | null = null;
+
     for (const canvasObject of this.root.getCanvasObjects()) {
+      if (!canvasObject.activeInHierarchy) continue;
+      const canvas = canvasObject.getComponent(Canvas);
       const raycaster = canvasObject.getComponent(GraphicRaycaster);
-      if (!raycaster) continue;
-      const hit = raycaster.raycast(point)[0];
-      if (hit && (!best || hit.element.transform.renderOrder > best.element.transform.renderOrder)) {
-        best = hit;
+      if (!canvas || !raycaster || !raycaster.enabled || !raycaster.blockRaycasts) continue;
+
+      const scaleFactor = canvas.scaleFactor > 0 ? canvas.scaleFactor : 1;
+
+      if (canvas.renderMode === UGUIRenderMode.WorldSpace && useWorldTester) {
+        const projected = this.root.hitTestWorldCanvas(canvasObject.id, screenPoint.x, screenPoint.y, false);
+        if (!projected) continue;
+        const hit = raycaster.raycast({ x: projected.x, y: projected.y })[0];
+        if (!hit) continue;
+        const match: RaycastMatch = {
+          hit,
+          worldCanvasId: canvasObject.id,
+          canvasScale: scaleFactor,
+          eventPoint: { x: hit.localPoint.x, y: hit.localPoint.y },
+        };
+        const renderOrder = hit.element.transform.renderOrder;
+        if (canvas.worldDepthTest) {
+          // 开启 3D 深度测试：按相机到交点距离近者优先，同距按 sortOrder / renderOrder
+          const win =
+            !bestWorldDepth ||
+            projected.distance < bestWorldDepth.distance - 1e-4 ||
+            (Math.abs(projected.distance - bestWorldDepth.distance) <= 1e-4 &&
+              (canvas.sortOrder > bestWorldDepth.sortOrder ||
+                (canvas.sortOrder === bestWorldDepth.sortOrder && renderOrder > bestWorldDepth.renderOrder)));
+          if (win) {
+            bestWorldDepth = { match, distance: projected.distance, sortOrder: canvas.sortOrder, renderOrder };
+          }
+        } else {
+          // 关闭深度测试：按绘制顺序（sortOrder 高者优先，同 sortOrder 按 renderOrder 高者优先）
+          const win =
+            !bestWorldOverlay ||
+            canvas.sortOrder > bestWorldOverlay.sortOrder ||
+            (canvas.sortOrder === bestWorldOverlay.sortOrder && renderOrder > bestWorldOverlay.renderOrder);
+          if (win) {
+            bestWorldOverlay = { match, sortOrder: canvas.sortOrder, renderOrder };
+          }
+        }
+        continue;
+      }
+
+      const hit = raycaster.raycast(screenPoint)[0];
+      if (!hit) continue;
+      const tier = canvas.renderMode === UGUIRenderMode.Overlay ? 3 : 2;
+      const renderOrder = hit.element.transform.renderOrder;
+      const win =
+        !bestOverlay ||
+        tier > bestOverlay.tier ||
+        (tier === bestOverlay.tier &&
+          (canvas.sortOrder > bestOverlay.sortOrder ||
+            (canvas.sortOrder === bestOverlay.sortOrder && renderOrder > bestOverlay.renderOrder)));
+      if (win) {
+        bestOverlay = {
+          match: {
+            hit,
+            worldCanvasId: null,
+            canvasScale: scaleFactor,
+            eventPoint: { x: hit.localPoint.x, y: hit.localPoint.y },
+          },
+          tier,
+          sortOrder: canvas.sortOrder,
+          renderOrder,
+        };
       }
     }
-    return best;
+
+    // 命中优先级与实际绘制层级严格一致（后绘制者盖在上方 → 优先命中）：
+    // Overlay (tier 3) > ScreenSpaceCamera (tier 2) > WorldSpace 无深度 (tier 1) > WorldSpace 有深度 (tier 0)
+    return bestOverlay?.match ?? bestWorldOverlay?.match ?? bestWorldDepth?.match ?? null;
   }
 
   /** 沿父链向上找第一个实现了该事件的元素（ExecuteEvents.GetEventHandler） */

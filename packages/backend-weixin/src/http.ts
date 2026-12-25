@@ -1,4 +1,4 @@
-import { makeHttpResponse, type HttpTransport } from '@haots/core';
+import { GameHttpError, HttpErrorCode, makeHttpResponse, type HttpTransport } from '@haots/core';
 import { decodeUtf8 } from '@haots/backend-three/resource-offset';
 import { getWx } from './wx';
 
@@ -12,9 +12,9 @@ export const weixinHttp: HttpTransport = options => {
   const promise = new Promise<ReturnType<typeof makeHttpResponse>>((resolve, reject) => {
     rejectRequest = reject;
     if (options.signal?.aborted) return reject(new Error('Request aborted'));
-    if (options.followRedirects === false) return reject(new Error('Manual redirects are unavailable in wx.request'));
+    if (options.followRedirects === false) return reject(new GameHttpError(HttpErrorCode.Unsupported, 'Manual redirects are unavailable in wx.request', options.url));
     const wx = getWx();
-    if (!wx.request) return reject(new Error('wx.request is unavailable'));
+    if (!wx.request) return reject(new GameHttpError(HttpErrorCode.Unsupported, 'wx.request is unavailable', options.url));
     const body = ArrayBuffer.isView(options.body)
       ? new Uint8Array(options.body.buffer, options.body.byteOffset, options.body.byteLength).slice().buffer
       : options.body;

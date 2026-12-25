@@ -253,6 +253,195 @@ describe('WorldSpace 指针命中', () => {
     });
     expect(renderer.hitTestWorld(420, 230)).toEqual({ x: 420, y: 230 });
   });
+
+  it('setDefaultWorldCamera 自动回落 + hitTestWorldCanvas 多面板按距离返回', () => {
+    const fake = fakeRendererWithRect();
+    (fake as unknown as { getSize: (v: THREE.Vector2) => THREE.Vector2 }).getSize = (v) => v.set(640, 360);
+    const renderer = new ThreeUGUIRenderer(fake);
+    // 远面板在 z = -5，近面板在 z = 2
+    renderer.createNode({
+      ...canvasNode(),
+      id: 10,
+      canvas: {
+        renderMode: 'WorldSpace',
+        scaleFactor: 1,
+        sortOrder: 0,
+        world: { position: { x: 0, y: 0, z: -5 }, rotation: { x: 0, y: 0, z: 0 }, size: { width: 0, height: 0 } },
+      },
+    });
+    renderer.createNode({
+      ...canvasNode(),
+      id: 20,
+      canvas: {
+        renderMode: 'WorldSpace',
+        scaleFactor: 1,
+        sortOrder: 0,
+        world: { position: { x: 0, y: 0, z: 2 }, rotation: { x: 0, y: 0, z: 0 }, size: { width: 0, height: 0 } },
+      },
+    });
+
+    const cam = worldCamera();
+    renderer.setDefaultWorldCamera(() => cam);
+
+    const farHit = renderer.hitTestWorldCanvas(10, 320, 180);
+    const nearHit = renderer.hitTestWorldCanvas(20, 320, 180);
+    expect(farHit).not.toBeNull();
+    expect(nearHit).not.toBeNull();
+    expect(nearHit!.distance).toBeLessThan(farHit!.distance);
+    expect(nearHit!.x).toBeCloseTo(320, 4);
+    expect(nearHit!.y).toBeCloseTo(180, 4);
+  });
+
+  it('worldDepthTest=true 的 WorldSpace 画布走 renderWorldDepth（不清深度），render() 跳过它', () => {
+    const calls: string[] = [];
+    const fake = fakeRendererWithRect();
+    fake.clearDepth = () => { calls.push('clearDepth'); };
+    fake.render = () => { calls.push('render'); };
+    const renderer = new ThreeUGUIRenderer(fake);
+    renderer.createNode({
+      ...canvasNode(),
+      id: 1,
+      canvas: {
+        renderMode: 'WorldSpace',
+        scaleFactor: 1,
+        sortOrder: 0,
+        worldDepthTest: true,
+        world: { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, size: { width: 0, height: 0 } },
+      },
+    });
+    renderer.setDefaultWorldCamera(() => worldCamera());
+
+    renderer.renderWorldDepth();
+    expect(calls).toEqual(['render']);
+
+    calls.length = 0;
+    renderer.render();
+    expect(calls).toEqual([]);
+  });
+
+  it('Canvas scaleFactor=2 时返回 UI 视口坐标（供 GraphicRaycaster 除以 scaleFactor 还原中心）', () => {
+    const fake = fakeRendererWithRect();
+    (fake as unknown as { getSize: (v: THREE.Vector2) => THREE.Vector2 }).getSize = (v) => v.set(640, 360);
+    const renderer = new ThreeUGUIRenderer(fake);
+    // 逻辑 rect 640×360，scaleFactor=2 → 世界宽 1280×720，中心世界坐标 (0,0)
+    renderer.createNode({
+      ...worldCanvasNode(),
+      canvas: {
+        renderMode: 'WorldSpace',
+        scaleFactor: 2,
+        sortOrder: 0,
+        world: { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, size: { width: 0, height: 0 } },
+      },
+    });
+    renderer.setWorldCamera(worldCamera());
+
+    // 命中世界原点 (0,0) = 逻辑画布中心 (320,180) → 返回视口坐标 (640,360)，除以 scaleFactor=2 恰好为 (320,180)
+    const hit = renderer.hitTestWorldCanvas(1, 320, 180);
+    expect(hit).not.toBeNull();
+    expect(hit!.x).toBeCloseTo(640, 4);
+    expect(hit!.y).toBeCloseTo(360, 4);
+  });
+
+  it('超出相机 near / far 裁剪面的不可见面板不命中', () => {
+    const renderer = new ThreeUGUIRenderer(fakeRendererWithRect());
+    renderer.createNode(worldCanvasNode()); // 面板在 z=0，相机在 z=100（距离 100）
+
+    const farClipped = new THREE.OrthographicCamera(-320, 320, 180, -180, 0.1, 10);
+    farClipped.position.set(0, 0, 100);
+    farClipped.lookAt(0, 0, 0);
+    farClipped.updateProjectionMatrix();
+    renderer.setWorldCamera(farClipped);
+    expect(renderer.hitTestWorld(320, 180)).toBeNull();
+
+    const nearClipped = new THREE.OrthographicCamera(-320, 320, 180, -180, 150, 1000);
+    nearClipped.position.set(0, 0, 100);
+    nearClipped.lookAt(0, 0, 0);
+    nearClipped.updateProjectionMatrix();
+    renderer.setWorldCamera(nearClipped);
+    expect(renderer.hitTestWorld(320, 180)).toBeNull();
+  });
+
+  it('worldDepthTest=true 时被前方 3D 模型遮挡的面板不可点击，模型移到后方或关深度后可点击', () => {
+    const renderer = new ThreeUGUIRenderer(fakeRendererWithRect());
+    renderer.createNode({
+      ...worldCanvasNode(),
+      canvas: {
+        renderMode: 'WorldSpace',
+        scaleFactor: 1,
+        sortOrder: 0,
+        worldDepthTest: true,
+        world: { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, size: { width: 0, height: 0 } },
+      },
+    });
+    renderer.setWorldCamera(worldCamera());
+
+    const worldScene = new THREE.Scene();
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(100, 100, 10),
+      new THREE.MeshBasicMaterial({ depthWrite: true }),
+    );
+    wall.position.set(0, 0, 50); // 位于相机 (z=100) 与面板 (z=0) 之间
+    worldScene.add(wall);
+    renderer.setWorldScene(() => worldScene);
+
+    // 中心被墙挡住 → 不可点；右侧空旷处 (x=+200 → clientX=520) 未被墙挡住 → 可点
+    expect(renderer.hitTestWorld(320, 180)).toBeNull();
+    expect(renderer.hitTestWorld(520, 180)).not.toBeNull();
+
+    wall.visible = false;
+    expect(renderer.hitTestWorld(320, 180)).not.toBeNull();
+    wall.visible = true;
+    worldScene.visible = false;
+    expect(renderer.hitTestWorld(320, 180)).not.toBeNull();
+    worldScene.visible = true;
+    wall.material.visible = false;
+    expect(renderer.hitTestWorld(320, 180)).not.toBeNull();
+    wall.material.visible = true;
+    const first = new THREE.MeshBasicMaterial({ depthWrite: true });
+    const actual = new THREE.MeshBasicMaterial({ depthWrite: false });
+    const multiWall = new THREE.Mesh(new THREE.PlaneGeometry(100,100), [first, actual]);
+    multiWall.geometry.clearGroups();
+    multiWall.geometry.addGroup(0,6,1);
+    multiWall.position.z = 50;
+    worldScene.add(multiWall);
+    wall.visible = false;
+    expect(renderer.hitTestWorld(320,180)).not.toBeNull();
+    actual.depthWrite = true;
+    expect(renderer.hitTestWorld(320,180)).toBeNull();
+    actual.visible = false;
+    expect(renderer.hitTestWorld(320,180)).not.toBeNull();
+    worldScene.remove(multiWall);
+    multiWall.geometry.dispose();
+    first.dispose();
+    actual.dispose();
+    wall.visible = true;
+
+    // 墙移到面板后方 (z=-50) → 中心恢复可点
+    wall.position.set(0, 0, -50);
+    expect(renderer.hitTestWorld(320, 180)).not.toBeNull();
+  });
+
+  it('兼容 Native 渲染器（无 renderer.getSize、无 camera.matrixWorldInverse）的 3D 射线命中', () => {
+    const nativeLikeRenderer = {
+      domElement: { width: 1280, height: 720 },
+      getDrawingBufferSize: (out: THREE.Vector2) => out.set(1280, 720),
+      getPixelRatio: () => 2,
+    } as unknown as THREE.WebGLRenderer;
+    const renderer = new ThreeUGUIRenderer(nativeLikeRenderer);
+    renderer.createNode(worldCanvasNode());
+
+    const cam = worldCamera();
+    cam.updateMatrixWorld();
+    cam.updateMatrixWorld = () => {};
+    cam.updateWorldMatrix = () => {};
+    (cam as unknown as { matrixWorldInverse?: THREE.Matrix4 }).matrixWorldInverse = undefined;
+    renderer.setWorldCamera(cam);
+
+    const hit = renderer.hitTestWorldCanvas(1, 320, 180);
+    expect(hit).not.toBeNull();
+    expect(hit!.x).toBeCloseTo(320, 4);
+    expect(hit!.y).toBeCloseTo(180, 4);
+  });
 });
 
 describe('图集与九宫格（atlas / slices 元数据）', () => {
